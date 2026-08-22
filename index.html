@@ -98,7 +98,7 @@
         }
 
         .tagline {
-            font-size: 1.1rem;
+            font-size: clamp(0.8rem, 3.2vw, 1.1rem);
             font-weight: 300;
             color: rgba(255, 255, 255, 0.6);
             letter-spacing: 0.3em;
@@ -162,7 +162,7 @@
         }
 
         @media (max-width: 480px) {
-            .tagline { font-size: 0.9rem; letter-spacing: 0.2em; }
+            .tagline { letter-spacing: 0.2em; }
             .coming-soon { padding: 0.75rem 2rem; font-size: 0.85rem; }
         }
     </style>
@@ -175,7 +175,7 @@
 
     <div class="content">
         <h1 class="logo">MAYAKI</h1>
-        <p class="tagline">Music &amp; DJ</p>
+        <p class="tagline">DJ &middot; Producer &middot; Live Sets</p>
         <div class="coming-soon">Coming Soon</div>
         <div class="socials">
             <a href="https://instagram.com/mayakimusic" aria-label="Instagram" target="_blank" rel="noopener">
