@@ -478,6 +478,15 @@ export function start() {
     });
   });
 
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Port ${PORT} is already in use - another copy of the studio is probably running.`);
+      console.error(`Check with: systemctl --user status mayaki-studio.service`);
+      process.exit(1);
+    }
+    throw err;
+  });
+
   server.listen(PORT, HOST, async () => {
     console.log(`studio listening on http://${HOST}:${PORT}  (jail: ${jail.ok ? 'on' : 'OFF'})`);
     if (process.env.STUDIO_TUNNEL !== 'off') {
