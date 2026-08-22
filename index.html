@@ -3,42 +3,253 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mayaki Music — Coming Soon</title>
-    <meta name="description" content="Mayaki Music — DJ, producer, and music artist. Official website coming soon.">
+    <title>Mayaki — DJ · Producer · Live Sets</title>
+    <meta name="description" content="Mayaki — DJ, producer and music artist. Music, live sets, tour dates and bookings.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;600;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
+        :root {
+            --ink: #0a0a0a;
+            --violet: #7c3aed;
+            --pink: #ec4899;
+            --blue: #38bdf8;
+            --line: rgba(255, 255, 255, 0.1);
+            --dim: rgba(255, 255, 255, 0.55);
+            --header-h: 62px;
+        }
+
+        html { scroll-behavior: smooth; }
+
         body {
             font-family: 'Outfit', sans-serif;
-            min-height: 100vh;
-            background: #0a0a0a;
+            background: var(--ink);
             color: #fff;
-            position: relative;
+            overflow-x: hidden;
         }
 
-        /* The hero keeps its full-viewport centred look; the page can now
-           scroll past it so anything below is reachable. */
-        .hero {
+        img { max-width: 100%; display: block; }
+
+        /* ---------- shared layout ---------- */
+
+        .wrap {
+            width: 100%;
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 0 clamp(1.1rem, 5vw, 2.5rem);
+        }
+
+        section {
             position: relative;
-            min-height: 100vh;
+            padding: clamp(3.5rem, 9vw, 7rem) 0;
+            scroll-margin-top: var(--header-h);
+        }
+
+        .eyebrow {
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.32em;
+            text-transform: uppercase;
+            color: var(--pink);
+            margin-bottom: 0.8rem;
+        }
+
+        h2.section-title {
+            font-size: clamp(1.9rem, 7vw, 3.2rem);
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            line-height: 1.05;
+            margin-bottom: clamp(1.6rem, 4vw, 2.6rem);
+        }
+
+        .lede {
+            font-weight: 300;
+            font-size: clamp(1rem, 3.4vw, 1.15rem);
+            line-height: 1.7;
+            color: var(--dim);
+            max-width: 46ch;
+        }
+
+        /* ---------- preview notice ---------- */
+
+        .preview-note {
+            background: linear-gradient(90deg, rgba(124, 58, 237, 0.35), rgba(236, 72, 153, 0.28));
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            text-align: center;
+            padding: 0.55rem 1rem;
+            line-height: 1.5;
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        /* ---------- header ---------- */
+
+        header.bar {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            background: rgba(10, 10, 10, 0.72);
+            backdrop-filter: blur(14px);
+            border-bottom: 1px solid var(--line);
+        }
+
+        .bar-inner {
+            height: var(--header-h);
             display: flex;
             align-items: center;
-            justify-content: center;
-            overflow: hidden;
+            justify-content: space-between;
+            gap: 1rem;
         }
 
-        /* Animated gradient background */
+        .mark {
+            font-weight: 800;
+            font-size: 1.15rem;
+            letter-spacing: 0.16em;
+            text-decoration: none;
+            color: #fff;
+        }
+
+        nav.menu ul {
+            list-style: none;
+            display: flex;
+            align-items: center;
+            gap: clamp(1rem, 2.6vw, 2rem);
+        }
+
+        nav.menu a {
+            color: var(--dim);
+            text-decoration: none;
+            font-size: 0.86rem;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            transition: color 0.25s ease;
+        }
+
+        nav.menu a:hover, nav.menu a:focus-visible { color: #fff; }
+
+        .burger {
+            display: none;
+            width: 46px;
+            height: 46px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.04);
+            cursor: pointer;
+            padding: 13px 12px;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .burger span {
+            display: block;
+            height: 2px;
+            background: #fff;
+            border-radius: 2px;
+            transition: transform 0.25s ease, opacity 0.2s ease;
+        }
+
+        .burger[aria-expanded="true"] span:nth-child(1) { transform: translateY(9px) rotate(45deg); }
+        .burger[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+        .burger[aria-expanded="true"] span:nth-child(3) { transform: translateY(-9px) rotate(-45deg); }
+
+        /* ---------- buttons ---------- */
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            min-height: 48px;
+            padding: 0.85rem 1.8rem;
+            border-radius: 50px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            text-decoration: none;
+            border: 1px solid transparent;
+            transition: transform 0.25s ease, box-shadow 0.25s ease, background 0.25s ease, border-color 0.25s ease;
+        }
+
+        .btn-primary {
+            background: linear-gradient(120deg, var(--violet), var(--pink));
+            color: #fff;
+            box-shadow: 0 10px 30px rgba(124, 58, 237, 0.28);
+        }
+
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 14px 38px rgba(236, 72, 153, 0.35); }
+
+        .btn-ghost {
+            border-color: var(--line);
+            color: #fff;
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        .btn-ghost:hover { border-color: rgba(192, 132, 252, 0.6); background: rgba(124, 58, 237, 0.16); }
+
+        .btn-small {
+            min-height: 44px;
+            padding: 0.6rem 1.3rem;
+            font-size: 0.74rem;
+        }
+
+        /* ---------- placeholder graphics ---------- */
+
+        .ph {
+            position: relative;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
+            border-radius: 16px;
+            border: 1px solid var(--line);
+            background:
+                repeating-linear-gradient(45deg, rgba(255,255,255,0.035) 0 12px, transparent 12px 24px),
+                linear-gradient(150deg,
+                    hsl(var(--h, 270) 75% 26% / 0.9),
+                    hsl(calc(var(--h, 270) + 55) 80% 10%));
+        }
+
+        .ph::after {
+            content: attr(data-label);
+            position: relative;
+            z-index: 1;
+            font-size: 0.66rem;
+            font-weight: 600;
+            letter-spacing: 0.28em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.5);
+            text-align: center;
+            padding: 0 0.8rem;
+        }
+
+        .ph-square { aspect-ratio: 1 / 1; }
+        .ph-wide { aspect-ratio: 16 / 9; }
+        .ph-tall { aspect-ratio: 4 / 5; }
+
+        /* ---------- hero ---------- */
+
+        .hero {
+            position: relative;
+            min-height: calc(100svh - var(--header-h));
+            display: flex;
+            align-items: center;
+            overflow: hidden;
+            padding: clamp(3rem, 8vw, 5rem) 0;
+        }
+
         .bg {
             position: absolute;
             inset: 0;
             z-index: 0;
             background:
-                radial-gradient(ellipse at 20% 50%, rgba(120, 0, 255, 0.15) 0%, transparent 50%),
-                radial-gradient(ellipse at 80% 20%, rgba(255, 0, 120, 0.12) 0%, transparent 50%),
-                radial-gradient(ellipse at 50% 80%, rgba(0, 180, 255, 0.10) 0%, transparent 50%);
+                radial-gradient(ellipse at 20% 50%, rgba(120, 0, 255, 0.18) 0%, transparent 55%),
+                radial-gradient(ellipse at 80% 20%, rgba(255, 0, 120, 0.14) 0%, transparent 55%),
+                radial-gradient(ellipse at 50% 85%, rgba(0, 180, 255, 0.12) 0%, transparent 55%);
             animation: bgPulse 8s ease-in-out infinite alternate;
         }
 
@@ -47,7 +258,6 @@
             100% { opacity: 1; transform: scale(1.1); }
         }
 
-        /* Equalizer bars */
         .equalizer {
             position: absolute;
             bottom: 0;
@@ -60,16 +270,16 @@
             gap: 3px;
             z-index: 0;
             opacity: 0.15;
-            padding: 0 10%;
+            padding: 0 6%;
+            pointer-events: none;
         }
 
         .eq-bar {
             flex: 1;
             max-width: 6px;
-            background: linear-gradient(to top, #7c3aed, #ec4899);
+            background: linear-gradient(to top, var(--violet), var(--pink));
             border-radius: 2px 2px 0 0;
             animation: eqBounce var(--duration) ease-in-out infinite alternate;
-            transform-origin: bottom;
         }
 
         @keyframes eqBounce {
@@ -77,75 +287,65 @@
             100% { height: var(--max-h); }
         }
 
-        .content {
+        .hero-grid {
             position: relative;
             z-index: 1;
-            text-align: center;
-            padding: 2rem;
-            max-width: 600px;
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            gap: clamp(2rem, 5vw, 4rem);
+            align-items: center;
         }
 
         .logo {
-            font-size: clamp(3rem, 8vw, 5rem);
+            font-size: clamp(3.2rem, 13vw, 8rem);
             font-weight: 800;
-            letter-spacing: -0.02em;
-            line-height: 1.1;
-            background: linear-gradient(135deg, #fff 0%, #c084fc 50%, #ec4899 100%);
+            letter-spacing: -0.03em;
+            line-height: 0.95;
+            background: linear-gradient(135deg, #fff 0%, #c084fc 50%, var(--pink) 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
-            margin-bottom: 0.5rem;
+            margin-bottom: 0.6rem;
         }
 
         .tagline {
-            font-size: clamp(0.8rem, 3.2vw, 1.1rem);
+            font-size: clamp(0.78rem, 3.2vw, 1.05rem);
             font-weight: 300;
-            color: rgba(255, 255, 255, 0.6);
+            color: rgba(255, 255, 255, 0.62);
             letter-spacing: 0.3em;
             text-transform: uppercase;
-            margin-bottom: 2.5rem;
+            margin-bottom: 2rem;
         }
 
-        .coming-soon {
-            display: inline-block;
-            font-size: 1rem;
-            font-weight: 600;
-            letter-spacing: 0.15em;
-            text-transform: uppercase;
-            padding: 0.9rem 2.5rem;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 50px;
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(10px);
-            color: #fff;
-            margin-bottom: 2.5rem;
-            animation: glow 3s ease-in-out infinite alternate;
+        .hero-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.8rem;
+            margin-bottom: 2.2rem;
         }
 
-        @keyframes glow {
-            0% { box-shadow: 0 0 20px rgba(124, 58, 237, 0.0); border-color: rgba(255,255,255,0.15); }
-            100% { box-shadow: 0 0 30px rgba(124, 58, 237, 0.3); border-color: rgba(192, 132, 252, 0.4); }
-        }
+        .hero-portrait { --h: 285; }
+
+        /* ---------- socials ---------- */
 
         .socials {
             display: flex;
-            gap: 1.5rem;
-            justify-content: center;
-            margin-top: 0.5rem;
+            flex-wrap: wrap;
+            gap: 0.9rem;
         }
 
         .socials a {
             display: flex;
             align-items: center;
             justify-content: center;
-            width: 48px;
-            height: 48px;
+            width: 46px;
+            height: 46px;
             border-radius: 50%;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            color: rgba(255, 255, 255, 0.6);
+            border: 1px solid var(--line);
+            color: var(--dim);
             text-decoration: none;
-            transition: all 0.3s ease;
             background: rgba(255, 255, 255, 0.03);
+            transition: all 0.3s ease;
         }
 
         .socials a:hover {
@@ -155,61 +355,566 @@
             transform: translateY(-2px);
         }
 
-        .socials svg {
-            width: 20px;
-            height: 20px;
-            fill: currentColor;
+        .socials svg { width: 19px; height: 19px; fill: currentColor; }
+
+        /* ---------- logo strip ---------- */
+
+        .strip {
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
+            padding: 1.1rem 0;
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.015);
         }
 
-        @media (max-width: 480px) {
-            .tagline { letter-spacing: 0.2em; }
-            .coming-soon { padding: 0.75rem 2rem; font-size: 0.85rem; }
+        .strip-track {
+            display: flex;
+            gap: 2.5rem;
+            width: max-content;
+            animation: slide 28s linear infinite;
+        }
+
+        .strip-track span {
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.28em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.32);
+            white-space: nowrap;
+        }
+
+        @keyframes slide {
+            from { transform: translateX(0); }
+            to { transform: translateX(-50%); }
+        }
+
+        /* ---------- releases ---------- */
+
+        .releases {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+            gap: clamp(1rem, 3vw, 1.8rem);
+        }
+
+        .release { text-decoration: none; color: inherit; }
+
+        .release .art { transition: transform 0.3s ease, box-shadow 0.3s ease; }
+
+        .release:hover .art {
+            transform: translateY(-4px);
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .release h3 {
+            font-size: 1.02rem;
+            font-weight: 600;
+            margin: 0.9rem 0 0.2rem;
+        }
+
+        .release p {
+            font-size: 0.82rem;
+            color: var(--dim);
+            font-weight: 300;
+            letter-spacing: 0.06em;
+        }
+
+        /* ---------- shows ---------- */
+
+        .shows { display: flex; flex-direction: column; }
+
+        .show {
+            display: grid;
+            grid-template-columns: 8.5rem 1fr auto;
+            gap: 1.2rem;
+            align-items: center;
+            padding: 1.3rem 0;
+            border-top: 1px solid var(--line);
+        }
+
+        .show:last-child { border-bottom: 1px solid var(--line); }
+
+        .show .date {
+            font-weight: 600;
+            font-size: 0.92rem;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: #fff;
+        }
+
+        .show .where { min-width: 0; }
+
+        .show .city {
+            font-size: clamp(1.05rem, 4vw, 1.35rem);
+            font-weight: 600;
+            letter-spacing: -0.01em;
+        }
+
+        .show .venue {
+            font-size: 0.85rem;
+            color: var(--dim);
+            font-weight: 300;
+        }
+
+        /* ---------- videos ---------- */
+
+        .videos {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: clamp(1rem, 3vw, 1.8rem);
+        }
+
+        .video-card { position: relative; }
+
+        .play {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        .play i {
+            width: 62px;
+            height: 62px;
+            border-radius: 50%;
+            background: rgba(10, 10, 10, 0.55);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            backdrop-filter: blur(6px);
+            display: grid;
+            place-items: center;
+        }
+
+        .play i::before {
+            content: "";
+            width: 0;
+            height: 0;
+            border-left: 15px solid #fff;
+            border-top: 9px solid transparent;
+            border-bottom: 9px solid transparent;
+            margin-left: 4px;
+        }
+
+        .video-card h3 {
+            font-size: 0.98rem;
+            font-weight: 600;
+            margin-top: 0.8rem;
+        }
+
+        .video-card p { font-size: 0.82rem; color: var(--dim); font-weight: 300; }
+
+        /* ---------- gallery ---------- */
+
+        .gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: clamp(0.6rem, 2vw, 1rem);
+        }
+
+        /* ---------- about ---------- */
+
+        .about-grid {
+            display: grid;
+            grid-template-columns: 0.9fr 1.1fr;
+            gap: clamp(1.8rem, 5vw, 4rem);
+            align-items: center;
+        }
+
+        .about-grid .lede + .lede { margin-top: 1rem; }
+
+        .facts {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 1rem;
+            margin-top: 2rem;
+        }
+
+        .fact {
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 1rem 1.1rem;
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .fact strong {
+            display: block;
+            font-size: 1.5rem;
+            font-weight: 800;
+            background: linear-gradient(120deg, #fff, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .fact span {
+            font-size: 0.7rem;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            color: var(--dim);
+        }
+
+        /* ---------- booking ---------- */
+
+        .booking {
+            border: 1px solid var(--line);
+            border-radius: 24px;
+            padding: clamp(1.8rem, 6vw, 3.5rem);
+            background:
+                radial-gradient(ellipse at 15% 0%, rgba(124, 58, 237, 0.25), transparent 60%),
+                radial-gradient(ellipse at 90% 100%, rgba(236, 72, 153, 0.2), transparent 60%),
+                rgba(255, 255, 255, 0.02);
+            text-align: center;
+        }
+
+        .booking .hero-actions { justify-content: center; margin-bottom: 0; margin-top: 1.8rem; }
+
+        .booking .lede { margin: 0 auto; }
+
+        /* ---------- footer ---------- */
+
+        footer {
+            border-top: 1px solid var(--line);
+            padding: 2.5rem 0 3rem;
+        }
+
+        .foot-inner {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .foot-inner small {
+            color: rgba(255, 255, 255, 0.4);
+            font-size: 0.78rem;
+            letter-spacing: 0.08em;
+        }
+
+        /* ---------- responsive ---------- */
+
+        @media (max-width: 860px) {
+            .hero-grid, .about-grid { grid-template-columns: 1fr; }
+            .hero-portrait { max-width: 380px; margin: 0 auto; width: 100%; }
+            .about-grid .ph { max-width: 420px; }
+
+            .burger { display: flex; }
+
+            nav.menu {
+                position: absolute;
+                top: var(--header-h);
+                left: 0;
+                right: 0;
+                background: rgba(10, 10, 10, 0.97);
+                border-bottom: 1px solid var(--line);
+                display: none;
+            }
+
+            nav.menu.open { display: block; }
+
+            nav.menu ul {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 0;
+                padding: 0.5rem clamp(1.1rem, 5vw, 2.5rem) 1.2rem;
+            }
+
+            nav.menu li { border-top: 1px solid var(--line); }
+
+            nav.menu a {
+                display: flex;
+                align-items: center;
+                min-height: 52px;
+                font-size: 0.95rem;
+            }
+        }
+
+        @media (max-width: 560px) {
+            .show {
+                grid-template-columns: 1fr auto;
+                gap: 0.5rem 1rem;
+                align-items: end;
+            }
+            .show .date { grid-column: 1 / -1; font-size: 0.78rem; color: var(--pink); }
+            .hero-actions .btn { flex: 1 1 100%; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            html { scroll-behavior: auto; }
+            .bg, .eq-bar, .strip-track { animation: none; }
         }
     </style>
 </head>
 <body>
-    <main class="hero">
-    <div class="bg"></div>
+    <div class="preview-note">Preview design · photos, videos, dates and text are placeholders</div>
 
-    <div class="equalizer" id="equalizer"></div>
-
-    <div class="content">
-        <h1 class="logo">MAYAKI</h1>
-        <p class="tagline">DJ &middot; Producer &middot; Live Sets</p>
-        <div class="coming-soon">Coming Soon</div>
-        <div class="socials">
-            <a href="https://www.instagram.com/majanikolis/" aria-label="Instagram" target="_blank" rel="noopener">
-                <svg viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
-            </a>
-            <a href="https://soundcloud.com/mayakimusic" aria-label="SoundCloud" target="_blank" rel="noopener">
-                <svg viewBox="0 0 24 24"><path d="M11.56 8.87V17h8.76c1.85 0 3.35-1.5 3.35-3.35 0-1.85-1.5-3.35-3.35-3.35-.35 0-.68.05-1 .15C18.89 7.87 16.85 6 14.38 6c-1.05 0-2.03.36-2.82.97v1.9zM10.29 9.48c-.2-.12-.42-.18-.65-.18-.73 0-1.32.59-1.32 1.32V17h1.32V9.48h.65zM7 10.5c-.18-.07-.38-.11-.58-.11-.73 0-1.32.59-1.32 1.32V17h1.32v-5.18c.18-.11.38-.21.58-.32zM3.78 12.06c-.13-.04-.27-.06-.41-.06-.73 0-1.32.59-1.32 1.32V17h1.32v-3.62c.13-.11.27-.21.41-.32zM1.32 13.27c-.21 0-.41.04-.59.11V17h1.32v-2.41c-.18-.2-.44-.32-.73-.32z"/></svg>
-            </a>
-            <a href="https://youtube.com/@mayakimusic" aria-label="YouTube" target="_blank" rel="noopener">
-                <svg viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-            </a>
-            <a href="https://facebook.com/mayakimusic" aria-label="Facebook" target="_blank" rel="noopener">
-                <svg viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-            </a>
+    <header class="bar">
+        <div class="wrap bar-inner">
+            <a class="mark" href="#top">MAYAKI</a>
+            <button class="burger" id="burger" aria-expanded="false" aria-controls="menu" aria-label="Menu">
+                <span></span><span></span><span></span>
+            </button>
+            <nav class="menu" id="menu">
+                <ul>
+                    <li><a href="#music">Music</a></li>
+                    <li><a href="#shows">Shows</a></li>
+                    <li><a href="#sets">Live Sets</a></li>
+                    <li><a href="#gallery">Gallery</a></li>
+                    <li><a href="#about">About</a></li>
+                    <li><a href="#booking">Bookings</a></li>
+                </ul>
+            </nav>
         </div>
-    </div>
+    </header>
+
+    <main id="top">
+        <!-- ---------- hero ---------- -->
+        <section class="hero">
+            <div class="bg"></div>
+            <div class="equalizer" id="equalizer"></div>
+            <div class="wrap hero-grid">
+                <div>
+                    <h1 class="logo">MAYAKI</h1>
+                    <p class="tagline">DJ &middot; Producer &middot; Live Sets</p>
+                    <div class="hero-actions">
+                        <a class="btn btn-primary" href="#music">Listen</a>
+                        <a class="btn btn-ghost" href="#booking">Book a set</a>
+                    </div>
+                    <div class="socials">
+                        <a href="https://www.instagram.com/majanikolis/" aria-label="Instagram" target="_blank" rel="noopener">
+                            <svg viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
+                        </a>
+                        <a href="https://soundcloud.com/mayakimusic" aria-label="SoundCloud" target="_blank" rel="noopener">
+                            <svg viewBox="0 0 24 24"><path d="M11.56 8.87V17h8.76c1.85 0 3.35-1.5 3.35-3.35 0-1.85-1.5-3.35-3.35-3.35-.35 0-.68.05-1 .15C18.89 7.87 16.85 6 14.38 6c-1.05 0-2.03.36-2.82.97v1.9zM10.29 9.48c-.2-.12-.42-.18-.65-.18-.73 0-1.32.59-1.32 1.32V17h1.32V9.48h.65zM7 10.5c-.18-.07-.38-.11-.58-.11-.73 0-1.32.59-1.32 1.32V17h1.32v-5.18c.18-.11.38-.21.58-.32zM3.78 12.06c-.13-.04-.27-.06-.41-.06-.73 0-1.32.59-1.32 1.32V17h1.32v-3.62c.13-.11.27-.21.41-.32zM1.32 13.27c-.21 0-.41.04-.59.11V17h1.32v-2.41c-.18-.2-.44-.32-.73-.32z"/></svg>
+                        </a>
+                        <a href="https://youtube.com/@mayakimusic" aria-label="YouTube" target="_blank" rel="noopener">
+                            <svg viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                        </a>
+                        <a href="https://facebook.com/mayakimusic" aria-label="Facebook" target="_blank" rel="noopener">
+                            <svg viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                        </a>
+                    </div>
+                </div>
+                <div class="ph ph-tall hero-portrait" data-label="Press photo"></div>
+            </div>
+        </section>
+
+        <!-- ---------- logo strip ---------- -->
+        <div class="strip" aria-hidden="true">
+            <div class="strip-track">
+                <span>Festival logo</span><span>·</span><span>Club night</span><span>·</span>
+                <span>Radio show</span><span>·</span><span>Label</span><span>·</span>
+                <span>Magazine feature</span><span>·</span>
+                <span>Festival logo</span><span>·</span><span>Club night</span><span>·</span>
+                <span>Radio show</span><span>·</span><span>Label</span><span>·</span>
+                <span>Magazine feature</span><span>·</span>
+            </div>
+        </div>
+
+        <!-- ---------- music ---------- -->
+        <section id="music">
+            <div class="wrap">
+                <p class="eyebrow">Releases</p>
+                <h2 class="section-title">Music</h2>
+                <div class="releases">
+                    <a class="release" href="#music">
+                        <div class="ph ph-square art" style="--h: 268" data-label="Cover art"></div>
+                        <h3>Track title one</h3>
+                        <p>Single &middot; 2026</p>
+                    </a>
+                    <a class="release" href="#music">
+                        <div class="ph ph-square art" style="--h: 315" data-label="Cover art"></div>
+                        <h3>Track title two</h3>
+                        <p>EP &middot; 2026</p>
+                    </a>
+                    <a class="release" href="#music">
+                        <div class="ph ph-square art" style="--h: 200" data-label="Cover art"></div>
+                        <h3>Track title three</h3>
+                        <p>Remix &middot; 2025</p>
+                    </a>
+                    <a class="release" href="#music">
+                        <div class="ph ph-square art" style="--h: 240" data-label="Cover art"></div>
+                        <h3>Track title four</h3>
+                        <p>Single &middot; 2025</p>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- ---------- shows ---------- -->
+        <section id="shows">
+            <div class="wrap">
+                <p class="eyebrow">On the road</p>
+                <h2 class="section-title">Shows</h2>
+                <div class="shows">
+                    <div class="show">
+                        <div class="date">Sep 12 2026</div>
+                        <div class="where">
+                            <div class="city">Belgrade, RS</div>
+                            <div class="venue">Venue name</div>
+                        </div>
+                        <a class="btn btn-ghost btn-small" href="#booking">Tickets</a>
+                    </div>
+                    <div class="show">
+                        <div class="date">Sep 27 2026</div>
+                        <div class="where">
+                            <div class="city">Vienna, AT</div>
+                            <div class="venue">Venue name</div>
+                        </div>
+                        <a class="btn btn-ghost btn-small" href="#booking">Tickets</a>
+                    </div>
+                    <div class="show">
+                        <div class="date">Oct 10 2026</div>
+                        <div class="where">
+                            <div class="city">Berlin, DE</div>
+                            <div class="venue">Venue name</div>
+                        </div>
+                        <a class="btn btn-ghost btn-small" href="#booking">Tickets</a>
+                    </div>
+                    <div class="show">
+                        <div class="date">Nov 08 2026</div>
+                        <div class="where">
+                            <div class="city">Amsterdam, NL</div>
+                            <div class="venue">Venue name</div>
+                        </div>
+                        <a class="btn btn-ghost btn-small" href="#booking">Tickets</a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ---------- live sets ---------- -->
+        <section id="sets">
+            <div class="wrap">
+                <p class="eyebrow">Watch</p>
+                <h2 class="section-title">Live sets</h2>
+                <div class="videos">
+                    <a class="video-card release" href="#sets">
+                        <div class="ph ph-wide art" style="--h: 290" data-label="Video still">
+                            <span class="play"><i></i></span>
+                        </div>
+                        <h3>Rooftop set</h3>
+                        <p>Full set &middot; 58 min</p>
+                    </a>
+                    <a class="video-card release" href="#sets">
+                        <div class="ph ph-wide art" style="--h: 215" data-label="Video still">
+                            <span class="play"><i></i></span>
+                        </div>
+                        <h3>Club night</h3>
+                        <p>Highlights &middot; 12 min</p>
+                    </a>
+                    <a class="video-card release" href="#sets">
+                        <div class="ph ph-wide art" style="--h: 330" data-label="Video still">
+                            <span class="play"><i></i></span>
+                        </div>
+                        <h3>Studio session</h3>
+                        <p>Behind the scenes &middot; 8 min</p>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- ---------- gallery ---------- -->
+        <section id="gallery">
+            <div class="wrap">
+                <p class="eyebrow">Photos</p>
+                <h2 class="section-title">Gallery</h2>
+                <div class="gallery">
+                    <div class="ph ph-tall" style="--h: 275" data-label="Photo"></div>
+                    <div class="ph ph-tall" style="--h: 310" data-label="Photo"></div>
+                    <div class="ph ph-tall" style="--h: 195" data-label="Photo"></div>
+                    <div class="ph ph-tall" style="--h: 250" data-label="Photo"></div>
+                    <div class="ph ph-tall" style="--h: 330" data-label="Photo"></div>
+                    <div class="ph ph-tall" style="--h: 225" data-label="Photo"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ---------- about ---------- -->
+        <section id="about">
+            <div class="wrap about-grid">
+                <div class="ph ph-tall" style="--h: 300" data-label="Portrait"></div>
+                <div>
+                    <p class="eyebrow">Biography</p>
+                    <h2 class="section-title">About</h2>
+                    <p class="lede">Placeholder bio. Two or three short paragraphs here about who
+                        Mayaki is, the sound, where it started and where it plays best. This is the
+                        text bookers and press copy from, so it stays short and confident.</p>
+                    <p class="lede">Second paragraph: residencies, notable rooms, the kind of night
+                        the set is built for.</p>
+                    <div class="facts">
+                        <div class="fact"><strong>120+</strong><span>Shows</span></div>
+                        <div class="fact"><strong>14</strong><span>Releases</span></div>
+                        <div class="fact"><strong>9</strong><span>Countries</span></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ---------- booking ---------- -->
+        <section id="booking">
+            <div class="wrap">
+                <div class="booking">
+                    <p class="eyebrow">Bookings &amp; press</p>
+                    <h2 class="section-title">Let&rsquo;s make a night of it</h2>
+                    <p class="lede">Clubs, festivals and private events. Send the date, the city and
+                        the room size &mdash; you get an answer within two days.</p>
+                    <div class="hero-actions">
+                        <a class="btn btn-primary" href="mailto:bookings@mayakimusic.com">Email bookings</a>
+                        <a class="btn btn-ghost" href="https://www.instagram.com/majanikolis/" target="_blank" rel="noopener">DM on Instagram</a>
+                    </div>
+                </div>
+            </div>
+        </section>
     </main>
 
+    <footer>
+        <div class="wrap foot-inner">
+            <small>&copy; 2026 Mayaki Music</small>
+            <div class="socials">
+                <a href="https://www.instagram.com/majanikolis/" aria-label="Instagram" target="_blank" rel="noopener">
+                    <svg viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
+                </a>
+                <a href="https://soundcloud.com/mayakimusic" aria-label="SoundCloud" target="_blank" rel="noopener">
+                    <svg viewBox="0 0 24 24"><path d="M11.56 8.87V17h8.76c1.85 0 3.35-1.5 3.35-3.35 0-1.85-1.5-3.35-3.35-3.35-.35 0-.68.05-1 .15C18.89 7.87 16.85 6 14.38 6c-1.05 0-2.03.36-2.82.97v1.9zM10.29 9.48c-.2-.12-.42-.18-.65-.18-.73 0-1.32.59-1.32 1.32V17h1.32V9.48h.65zM7 10.5c-.18-.07-.38-.11-.58-.11-.73 0-1.32.59-1.32 1.32V17h1.32v-5.18c.18-.11.38-.21.58-.32zM3.78 12.06c-.13-.04-.27-.06-.41-.06-.73 0-1.32.59-1.32 1.32V17h1.32v-3.62c.13-.11.27-.21.41-.32zM1.32 13.27c-.21 0-.41.04-.59.11V17h1.32v-2.41c-.18-.2-.44-.32-.73-.32z"/></svg>
+                </a>
+                <a href="https://youtube.com/@mayakimusic" aria-label="YouTube" target="_blank" rel="noopener">
+                    <svg viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                </a>
+                <a href="https://facebook.com/mayakimusic" aria-label="Facebook" target="_blank" rel="noopener">
+                    <svg viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+                </a>
+            </div>
+        </div>
+    </footer>
+
     <script>
-        // Generate equalizer bars
+        // Equalizer bars behind the hero
         const eq = document.getElementById('equalizer');
-        const barCount = 80;
+        const barCount = window.innerWidth < 600 ? 44 : 80;
         for (let i = 0; i < barCount; i++) {
             const bar = document.createElement('div');
             bar.className = 'eq-bar';
-            const minH = 4 + Math.random() * 15;
-            const maxH = 30 + Math.random() * 90;
-            const duration = 0.8 + Math.random() * 1.5;
-            bar.style.setProperty('--min-h', minH + 'px');
-            bar.style.setProperty('--max-h', maxH + 'px');
-            bar.style.setProperty('--duration', duration + 's');
+            bar.style.setProperty('--min-h', (4 + Math.random() * 15) + 'px');
+            bar.style.setProperty('--max-h', (30 + Math.random() * 90) + 'px');
+            bar.style.setProperty('--duration', (0.8 + Math.random() * 1.5) + 's');
             bar.style.animationDelay = (Math.random() * 2) + 's';
             eq.appendChild(bar);
         }
+
+        // Mobile menu
+        const burger = document.getElementById('burger');
+        const menu = document.getElementById('menu');
+        burger.addEventListener('click', () => {
+            const open = menu.classList.toggle('open');
+            burger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        menu.addEventListener('click', (e) => {
+            if (e.target.tagName === 'A') {
+                menu.classList.remove('open');
+                burger.setAttribute('aria-expanded', 'false');
+            }
+        });
     </script>
     <!-- mayaki-studio:editor --><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script>
 </body>
