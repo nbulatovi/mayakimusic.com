@@ -1,0 +1,21 @@
+[Unit]
+Description=Mayaki Studio (site editor + tunnel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__SITE_ROOT__
+ExecStart=__NODE__ __SITE_ROOT__/studio/server.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+Environment=HOME=__HOME__
+Environment=TMPDIR=/tmp
+Environment=PATH=__NODE_BIN_DIR__:/usr/local/bin:/usr/bin:/bin
+StandardOutput=append:__SITE_ROOT__/studio/.state/studio.log
+StandardError=append:__SITE_ROOT__/studio/.state/studio.log
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,14 @@
+{
+  "name": "mayakimusic-studio",
+  "private": true,
+  "type": "module",
+  "description": "In-page AI site editor for mayakimusic.com",
+  "scripts": {
+    "studio": "node studio/server.mjs",
+    "test": "node tests/ensure-browser.mjs && node --test --test-reporter=spec tests/sandbox.test.mjs tests/e2e.test.mjs",
+    "test:jail": "node --test --test-reporter=spec tests/sandbox.test.mjs",
+    "test:browser": "node tests/ensure-browser.mjs && node --test --test-reporter=spec tests/e2e.test.mjs",
+    "install:service": "node studio/install-service.mjs"
+  },
+  "comment": "No runtime dependencies on purpose: the server must start from systemd whether or not an install has ever run. The one test dependency (playwright-core, itself dependency-free) is fetched by tests/ensure-browser.mjs."
+}

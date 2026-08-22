@@ -1,3 +1,8 @@
 .DS_Store
 Thumbs.db
 *.log
+node_modules/
+studio/.state/
+.env
+test-results/
+playwright-report/

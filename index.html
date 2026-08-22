@@ -14,18 +14,25 @@
         body {
             font-family: 'Outfit', sans-serif;
             min-height: 100vh;
+            background: #0a0a0a;
+            color: #fff;
+            position: relative;
+        }
+
+        /* The hero keeps its full-viewport centred look; the page can now
+           scroll past it so anything below is reachable. */
+        .hero {
+            position: relative;
+            min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
-            background: #0a0a0a;
-            color: #fff;
             overflow: hidden;
-            position: relative;
         }
 
         /* Animated gradient background */
         .bg {
-            position: fixed;
+            position: absolute;
             inset: 0;
             z-index: 0;
             background:
@@ -42,7 +49,7 @@
 
         /* Equalizer bars */
         .equalizer {
-            position: fixed;
+            position: absolute;
             bottom: 0;
             left: 0;
             right: 0;
@@ -161,6 +168,7 @@
     </style>
 </head>
 <body>
+    <main class="hero">
     <div class="bg"></div>
 
     <div class="equalizer" id="equalizer"></div>
@@ -184,6 +192,7 @@
             </a>
         </div>
     </div>
+    </main>
 
     <script>
         // Generate equalizer bars
@@ -202,5 +211,6 @@
             eq.appendChild(bar);
         }
     </script>
+    <!-- mayaki-studio:editor --><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script>
 </body>
 </html>
