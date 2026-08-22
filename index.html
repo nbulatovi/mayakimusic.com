@@ -314,7 +314,27 @@
             color: rgba(255, 255, 255, 0.62);
             letter-spacing: 0.3em;
             text-transform: uppercase;
+            margin-bottom: 1.3rem;
+        }
+
+        .genres {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
             margin-bottom: 2rem;
+        }
+
+        .genres li {
+            list-style: none;
+            font-size: clamp(0.66rem, 2.6vw, 0.76rem);
+            font-weight: 600;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            padding: 0.5rem 0.95rem;
+            border-radius: 50px;
+            border: 1px solid rgba(192, 132, 252, 0.28);
+            background: rgba(124, 58, 237, 0.12);
+            color: rgba(255, 255, 255, 0.82);
         }
 
         .hero-actions {
@@ -676,6 +696,13 @@
                 <div>
                     <h1 class="logo">MAYAKI</h1>
                     <p class="tagline">DJ &middot; Producer &middot; Live Sets</p>
+                    <ul class="genres">
+                        <li>Afro House</li>
+                        <li>Arabic House</li>
+                        <li>Balkan House</li>
+                        <li>Tech House</li>
+                        <li>Open Format</li>
+                    </ul>
                     <div class="hero-actions">
                         <a class="btn btn-primary" href="#music">Listen</a>
                         <a class="btn btn-ghost" href="#booking">Book a set</a>
