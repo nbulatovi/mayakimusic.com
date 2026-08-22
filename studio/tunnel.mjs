@@ -7,10 +7,26 @@
  * out where to talk. Only pushes when the URL actually changed.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { SITE_ROOT } from './sandbox.mjs';
 import * as git from './git.mjs';
+
+/**
+ * cloudflared reads $HOME/.cloudflared automatically. This machine already has
+ * a named tunnel configured there, and picking it up made cloudflared register
+ * as *that* tunnel instead of creating a quick one - which both broke our URL
+ * and risked disturbing the existing service. Give it a private HOME and an
+ * empty config so it can only ever be a quick tunnel.
+ */
+const ISOLATED_HOME = path.join(os.homedir(), '.local', 'state', 'mayaki-studio', 'cloudflared-home');
+const EMPTY_CONFIG = path.join(ISOLATED_HOME, '.cloudflared', 'empty-config.yml');
+
+function prepareIsolation() {
+  fs.mkdirSync(path.dirname(EMPTY_CONFIG), { recursive: true });
+  if (!fs.existsSync(EMPTY_CONFIG)) fs.writeFileSync(EMPTY_CONFIG, '');
+}
 
 const ENDPOINT_FILE = path.join(SITE_ROOT, 'studio-endpoint.json');
 const URL_RE = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i;
@@ -49,10 +65,17 @@ export function startTunnel(port, onUrl = () => {}) {
     let child = null;
     let restarts = 0;
 
+    prepareIsolation();
+
     const launch = () => {
       child = spawn('cloudflared', [
-        'tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`,
-      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+        'tunnel', '--no-autoupdate',
+        '--config', EMPTY_CONFIG,
+        '--url', `http://127.0.0.1:${port}`,
+      ], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, HOME: ISOLATED_HOME },
+      });
 
       const scan = async (chunk) => {
         const m = String(chunk).match(URL_RE);
