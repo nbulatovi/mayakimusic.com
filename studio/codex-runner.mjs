@@ -59,6 +59,10 @@ export function ensureDirs() {
   fs.writeFileSync(CODEX_CONFIG, [
     `model = ${JSON.stringify(MODEL)}`,
     `model_reasoning_effort = ${JSON.stringify(EFFORT)}`,
+    // Set here, not on argv: `codex exec resume` rejects --sandbox (as well as -C
+    // and --color), so a flag would break every follow-up message. Confines writes
+    // to the workspace; it does NOT confine reads -- bubblewrap does that.
+    'sandbox_mode = "workspace-write"',
     '',
     '[[hooks.PreToolUse]]',
     'matcher = "*"',
@@ -139,22 +143,22 @@ function codexArgs({ prompt, sessionId, resume }) {
   // `resume` is a SUBCOMMAND in codex, not a flag, so the argv shape differs between the
   // two paths. codex also assigns the session id itself -- there is no --session-id -- so a
   // fresh run learns its id from the thread.started event (see handleEvent).
-  const head = (resume && sessionId) ? ['exec', 'resume', sessionId] : ['exec'];
-  return [
-    ...head,
-    '-C', SITE_ROOT,
-    '--color', 'never',
+  // ‼️ `exec resume` accepts a SMALLER flag set than `exec`: it rejects -C, --color and
+  // --sandbox. Passing those on the resume path fails every follow-up message in a
+  // conversation, so they appear only on the fresh path and the sandbox lives in
+  // config.toml. Working directory still comes from the child's cwd (and --chdir in the jail).
+  const shared = [
     '--json',
-    // Writes are confined to the workspace. NOTE: this does NOT confine reads -- codex's
-    // sandbox governs writes only -- so bubblewrap is the read barrier, not this flag.
-    '--sandbox', 'workspace-write',
-    // ‼️ Without this, codex silently skips hooks entirely: studio/hook.mjs never runs and
+    // Without this, codex silently skips hooks entirely: studio/hook.mjs never runs and
     // every tool call sails through. Measured. The startup canary re-proves it each boot.
     '--dangerously-bypass-hook-trust',
-    // NO --ephemeral here (unlike the cron jobs): resume needs the session on disk.
+    // NO --ephemeral (unlike the cron jobs): resume needs the session left on disk.
     // System prompt is prepended, since codex has no --append-system-prompt.
     prependSystemPrompt(prompt),
   ];
+  return (resume && sessionId)
+    ? ['exec', 'resume', sessionId, ...shared]
+    : ['exec', '-C', SITE_ROOT, '--color', 'never', ...shared];
 }
 
 /** codex has no --append-system-prompt, so the studio's standing instructions ride along. */
