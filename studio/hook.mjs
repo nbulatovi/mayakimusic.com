@@ -23,11 +23,55 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkPath, SandboxError, SITE_ROOT } from './sandbox.mjs';
 
-// Codex tool names. `shell` / `unified_exec` are deliberately absent: that is what
-// replaces the old `--tools Read,Edit,Write,Glob,Grep` allowlist. Codex edits happily
-// through apply_patch with the shell denied (verified), so denying it costs nothing.
-// This is an ALLOWlist, so any tool a future Codex version adds is denied by default.
-const ALLOWED_TOOLS = new Set(['apply_patch', 'read_file', 'view_image', 'update_plan']);
+// Codex tool names. This is an ALLOWlist, so any tool a future Codex version adds is
+// denied by default.
+//
+// The shell has to be here, unlike under Claude. Codex has no native Read tool -- it reads
+// files by shelling out (`sed -n`, `cat`, ...), so denying the shell outright produces an
+// editor that cannot see the page it is editing ("I couldn't access the page content",
+// observed). Instead the shell is admitted and then narrowed to READ-ONLY commands by
+// isReadOnlyShell() below, with every path argument still checked. Mutation keeps going
+// through apply_patch, which is path-checked as before.
+const SHELL_TOOLS = new Set(['Bash', 'shell', 'unified_exec']);
+const ALLOWED_TOOLS = new Set([
+  'apply_patch', 'read_file', 'view_image', 'update_plan', ...SHELL_TOOLS,
+]);
+
+/** Commands that cannot modify anything, and so are safe to run inside the site folder. */
+const READ_ONLY_CMDS = new Set([
+  'cat', 'head', 'tail', 'sed', 'grep', 'egrep', 'fgrep', 'rg', 'ls', 'find', 'wc',
+  'file', 'stat', 'basename', 'dirname', 'sort', 'uniq', 'cut', 'tr', 'echo', 'pwd',
+  'realpath', 'du', 'diff', 'nl', 'tree', 'true',
+]);
+
+/**
+ * Decide whether a shell command is a plain read.
+ *
+ * Deliberately strict and dumb: anything that could chain, redirect, substitute or write is
+ * refused rather than parsed. A shell command is not something to be clever about when the
+ * caller is an anonymous person on the internet.
+ */
+function isReadOnlyShell(command) {
+  const cmd = String(command ?? '');
+  if (!cmd.trim()) return { ok: false, why: 'an empty shell command' };
+  // No chaining, redirection, substitution, globbing into a subshell, or newlines.
+  if (/[;&|><`$(){}\n\r]/.test(cmd)) {
+    return { ok: false, why: 'shell operators (pipes, redirection, chaining) are not allowed' };
+  }
+  const parts = cmd.trim().split(/\s+/);
+  const argv0 = (parts[0] || '').split('/').pop();
+  if (!READ_ONLY_CMDS.has(argv0)) {
+    return { ok: false, why: `only read-only commands are allowed, not "${argv0}"` };
+  }
+  // Flags that turn a reader into a writer.
+  if (argv0 === 'sed' && parts.some((a) => /^-.*i/.test(a))) {
+    return { ok: false, why: 'sed -i edits files in place' };
+  }
+  if (argv0 === 'find' && parts.some((a) => a === '-delete' || a === '-exec' || a === '-execdir' || a === '-fprint')) {
+    return { ok: false, why: 'find with -exec/-delete can modify files' };
+  }
+  return { ok: true, args: parts.slice(1).filter((a) => !a.startsWith('-')) };
+}
 const BLOCK_LOG = path.join(SITE_ROOT, 'studio', '.state', 'blocked.jsonl');
 
 function readStdin() {
@@ -98,6 +142,26 @@ function main() {
       { tool: toolName },
     );
     return;
+  }
+
+  // Shell calls: narrow to read-only commands, then path-check their arguments.
+  if (SHELL_TOOLS.has(toolName)) {
+    const verdict = isReadOnlyShell(toolInput?.command);
+    if (!verdict.ok) {
+      deny(`That command is not allowed in the site editor: ${verdict.why}.`,
+        { tool: toolName, command: String(toolInput?.command ?? '').slice(0, 200) });
+      return;
+    }
+    for (const a of verdict.args) {
+      try {
+        checkPath(a, { write: false, allowRoot: true });
+      } catch (err) {
+        deny(`${err?.message ?? err}. The editor can only look inside the website folder.`,
+          { tool: toolName, path: a, code: err?.code });
+        return;
+      }
+    }
+    process.exit(0);
   }
 
   const isWrite = toolName === 'apply_patch';
