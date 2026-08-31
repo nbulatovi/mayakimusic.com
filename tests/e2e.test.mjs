@@ -87,7 +87,7 @@ function startServer(extraEnv = {}) {
         STUDIO_SITE_ROOT: site,
         STUDIO_PORT: String(PORT),
         STUDIO_TUNNEL: 'off',
-        STUDIO_CLAUDE_BIN: path.join(site, 'tests', 'stub-claude.mjs'),
+        STUDIO_CODEX_BIN: path.join(site, 'tests', 'stub-codex.mjs'),
         STUDIO_SANDBOX: 'none', // the stub is a local script; bwrap is covered by tier 1
         STUDIO_LIVE_ORIGIN: `http://127.0.0.1:${LIVE_PORT}`,
         STUDIO_REPO: 'example/does-not-exist',

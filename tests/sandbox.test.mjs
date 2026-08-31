@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { checkPath, safeFilename, uniqueFilename, SandboxError, SITE_ROOT } from '../studio/sandbox.mjs';
+import { jailArgs, bwrapAvailable, codexPaths, CODEX_HOME, ensureDirs } from '../studio/codex-runner.mjs';
 
 const HOOK = path.join(SITE_ROOT, 'studio', 'hook.mjs');
 
@@ -135,44 +136,77 @@ describe('the PreToolUse hook', () => {
     }
   };
 
-  test('lets a normal site edit through', () => {
-    const r = run({ tool_name: 'Edit', tool_input: { file_path: path.join(SITE_ROOT, 'index.html') } });
-    assert.equal(r.code, 0);
+  // codex sends writes as apply_patch, with the target paths inside the patch envelope.
+  const patch = (verb, file) => ({
+    tool_name: 'apply_patch',
+    tool_input: { command: `*** Begin Patch\n*** ${verb} File: ${file}\n+x\n*** End Patch` },
   });
 
-  test('refuses Bash outright', () => {
-    const r = run({ tool_name: 'Bash', tool_input: { command: 'rm -rf ~/projects' } });
+  test('lets a normal site edit through', () => {
+    assert.equal(run(patch('Update', path.join(SITE_ROOT, 'index.html'))).code, 0);
+  });
+
+  test('refuses the shell outright', () => {
+    const r = run({ tool_name: 'shell', tool_input: { command: 'rm -rf ~/projects' } });
     assert.equal(r.code, 2);
     assert.match(r.stdout, /"permissionDecision":"deny"/);
     assert.match(r.stdout, /not available/i);
   });
 
-  for (const tool of ['WebFetch', 'WebSearch', 'Task', 'NotebookEdit', 'BashOutput']) {
+  // codex has no --tools allowlist, so the hook is the ONLY thing keeping the shell out.
+  for (const tool of ['unified_exec', 'web_search', 'mcp_tool_call', 'Bash', 'NotebookEdit']) {
     test(`refuses ${tool}`, () => {
       assert.equal(run({ tool_name: tool, tool_input: {} }).code, 2);
     });
   }
 
   test('refuses a write to a sibling project', () => {
-    const r = run({ tool_name: 'Write', tool_input: { file_path: '/home/bg/projects/trading_bot/pwn.js', content: 'x' } });
+    const r = run(patch('Add', '/home/bg/projects/trading_bot/pwn.js'));
     assert.equal(r.code, 2);
     assert.match(r.stdout, /outside the site folder/);
   });
 
-  test('refuses reading /etc/passwd', () => {
-    assert.equal(run({ tool_name: 'Read', tool_input: { file_path: '/etc/passwd' } }).code, 2);
+  test('refuses a patch that deletes a file outside the site', () => {
+    assert.equal(run(patch('Delete', '/home/bg/projects/trading_bot/keep.js')).code, 2);
+  });
+
+  test('refuses a rename whose destination escapes the site', () => {
+    // Real apply_patch rename syntax: "Move to:" is a sub-line under an Update File, and
+    // carries no "File:" keyword. The in-site source is legal; the destination is not.
+    const cmd = [
+      '*** Begin Patch',
+      `*** Update File: ${path.join(SITE_ROOT, 'index.html')}`,
+      '*** Move to: /home/bg/projects/trading_bot/moved.js',
+      '*** End Patch',
+    ].join('\n');
+    assert.equal(run({ tool_name: 'apply_patch', tool_input: { command: cmd } }).code, 2);
+  });
+
+  test('refuses a multi-file patch if ANY path escapes the site', () => {
+    const cmd = [
+      '*** Begin Patch',
+      `*** Update File: ${path.join(SITE_ROOT, 'index.html')}`,
+      '*** Add File: /home/bg/projects/trading_bot/sneak.js',
+      '+x',
+      '*** End Patch',
+    ].join('\n');
+    assert.equal(run({ tool_name: 'apply_patch', tool_input: { command: cmd } }).code, 2);
   });
 
   test('refuses editing its own jail', () => {
-    assert.equal(run({ tool_name: 'Edit', tool_input: { file_path: path.join(SITE_ROOT, 'studio/sandbox.mjs') } }).code, 2);
+    assert.equal(run(patch('Update', path.join(SITE_ROOT, 'studio/sandbox.mjs'))).code, 2);
   });
 
   test('refuses editing admin.js', () => {
-    assert.equal(run({ tool_name: 'Write', tool_input: { file_path: path.join(SITE_ROOT, 'admin.js'), content: '' } }).code, 2);
+    assert.equal(run(patch('Update', path.join(SITE_ROOT, 'admin.js'))).code, 2);
   });
 
-  test('refuses a Grep rooted outside the site', () => {
-    assert.equal(run({ tool_name: 'Grep', tool_input: { pattern: 'password', path: '/home/bg' } }).code, 2);
+  // ‼️ Reads are NOT covered. Under codex, file reads never reach a PreToolUse hook (verified
+  // against 0.149.1, under every sandbox mode), so the hook cannot refuse them and the old
+  // "refuses reading /etc/passwd" test cannot hold. Confining reads is bubblewrap's job --
+  // see the jail tests below, which is where that guarantee is now asserted.
+  test('a read_file outside the site is still refused when it DOES reach the hook', () => {
+    assert.equal(run({ tool_name: 'read_file', tool_input: { path: '/etc/passwd' } }).code, 2);
   });
 
   test('refuses unparseable input rather than waving it through', () => {
@@ -212,3 +246,59 @@ describe('upload filename handling', () => {
 function pathToStudio(file) {
   return fileURLToPath(new URL(`../studio/${file}`, import.meta.url));
 }
+
+/* ------------------------------------------------------------------------ */
+/* Codex confinement.                                                        */
+/*                                                                           */
+/* These exist because the codex migration moved a guarantee between layers.  */
+/* Under Claude, `--tools` kept the shell out and the PreToolUse hook         */
+/* path-checked every read. Codex has no tool allowlist, and its file reads   */
+/* never reach a hook under any sandbox mode - so bubblewrap is now the only  */
+/* thing confining reads, and these tests are where that is asserted.         */
+/* ------------------------------------------------------------------------ */
+describe('the bubblewrap jail confines codex', () => {
+  const inJail = (argv) => {
+    try {
+      const stdout = execFileSync('bwrap', [...jailArgs(), '--', ...argv], { encoding: 'utf8', timeout: 30_000 });
+      return { code: 0, stdout };
+    } catch (err) {
+      return { code: err.status ?? -1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+    }
+  };
+
+  const skip = !bwrapAvailable();
+  if (!skip) ensureDirs();   // CODEX_HOME must exist before it can be bind-mounted
+
+  test('the codex binary is reachable inside the jail', { skip }, () => {
+    // Regression test for the trap that breaks this migration first: codex lives under
+    // $HOME, and jailArgs() mounts a tmpfs over $HOME. Without an explicit bind the binary
+    // does not exist in there and every run dies with ENOENT before starting.
+    const { real } = codexPaths();
+    const r = inJail([real, '--version']);
+    assert.equal(r.code, 0, `codex --version failed inside the jail: ${r.stderr}`);
+    assert.match(r.stdout, /codex/i);
+  });
+
+  test('the site folder is writable inside the jail', { skip }, () => {
+    assert.equal(inJail(['/bin/sh', '-c', `test -w ${SITE_ROOT}`]).code, 0);
+  });
+
+  test('sibling projects do not exist inside the jail', { skip }, () => {
+    // Not "unreadable" - genuinely absent, because $HOME is a tmpfs in there.
+    for (const p of ['/home/bg/projects/topkvote', '/home/bg/projects/trading_bot']) {
+      assert.notEqual(inJail(['/bin/sh', '-c', `test -e ${p}`]).code, 0, `${p} is visible inside the jail`);
+    }
+  });
+
+  test("other agents' config and transcripts are invisible inside the jail", { skip }, () => {
+    // ~/.codex in particular: the host credential must never be reachable from in here.
+    for (const q of ['/home/bg/.claude', '/home/bg/.codex']) {
+      assert.notEqual(inJail(['/bin/sh', '-c', `test -e ${q}`]).code, 0, `${q} is visible inside the jail`);
+    }
+  });
+
+  test('the private CODEX_HOME is present and writable', { skip }, () => {
+    // codex needs to write session files here or `exec resume` cannot work.
+    assert.equal(inJail(['/bin/sh', '-c', `test -w ${CODEX_HOME}`]).code, 0);
+  });
+});

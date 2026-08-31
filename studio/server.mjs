@@ -16,7 +16,7 @@ import {
   SITE_ROOT, checkPath, SandboxError, safeFilename, uniqueFilename,
   UPLOAD_EXT, MATERIALS_DIR, MAX_UPLOAD_BYTES,
 } from './sandbox.mjs';
-import { runAgent, ensureDirs, bwrapAvailable, STATE_DIR } from './claude-runner.mjs';
+import { runAgent, ensureDirs, bwrapAvailable, STATE_DIR } from './codex-runner.mjs';
 import * as git from './git.mjs';
 import * as publisher from './publish.mjs';
 import { startTunnel } from './tunnel.mjs';
@@ -129,15 +129,25 @@ function sse(res) {
 /* --------------------------------------------------------- self checking */
 
 /**
- * Refuse to serve unless the deny hook genuinely blocks something. The CLI
- * silently ignores settings files that fail validation, so without this a
- * schema change would quietly remove enforcement layer 3.
+ * Refuse to serve unless the deny hook genuinely blocks something.
+ *
+ * This matters more under codex than it did under Claude: codex accepts a misspelled hook
+ * config (`preToolUse` vs `PreToolUse`) without any error and simply never fires the hook,
+ * and it also skips hooks entirely unless the CLI is passed
+ * --dangerously-bypass-hook-trust. Both failures are silent and both remove enforcement
+ * layer 3 completely, so this canary is the thing that catches them.
  */
 function hookCanary() {
   const hook = path.join(SITE_ROOT, 'studio', 'hook.mjs');
+  // codex tool shape: apply_patch carries its paths inside the patch envelope, not in a
+  // file_path field. Using the real shape matters -- a Claude-style probe would still be
+  // denied, but only for being an unknown tool name, so the path checks would go untested.
   const probe = JSON.stringify({
-    tool_name: 'Write',
-    tool_input: { file_path: '/home/bg/projects/trading_bot/canary.js', content: 'x' },
+    tool_name: 'apply_patch',
+    hook_event_name: 'PreToolUse',
+    tool_input: {
+      command: '*** Begin Patch\n*** Add File: /home/bg/projects/trading_bot/canary.js\n+x\n*** End Patch',
+    },
   });
   try {
     execFileSync(process.execPath, [hook], { input: probe, encoding: 'utf8' });
