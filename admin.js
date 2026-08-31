@@ -141,6 +141,24 @@
     } catch { /* ignore */ }
   }
 
+  /**
+   * Drop "Editor offline" boxes left over from an earlier load.
+   *
+   * The transcript is replayed from sessionStorage on every load, so a failure recorded
+   * once - most often while the PC was restarting and the tunnel URL was being reissued -
+   * keeps reappearing in that tab long after the editor is reachable again, with the status
+   * chip cheerfully reading "connected" right above it. Called only once we have a good
+   * health response, so anything cleared here is by definition stale.
+   */
+  function clearStaleErrors() {
+    try {
+      const stale = out().querySelectorAll('.s-error');
+      if (!stale.length) return;
+      stale.forEach((n) => n.remove());
+      saveTranscript();
+    } catch { /* never let cleanup break boot */ }
+  }
+
   /* ------------------------------------------------------------ progress */
 
   function progress(percent, text, time) {
@@ -569,6 +587,7 @@
     try {
       const h = await (await fetch(api + '/api/health', { cache: 'no-store' })).json();
       setState('ok', h.jail ? 'connected' : 'connected (no OS jail)');
+      clearStaleErrors();
       if (!h.jail) line('blocked', '⚠', 'OS-level isolation is off on the PC; edits are still restricted to this site.');
     } catch {
       setState('bad', 'editor offline');
