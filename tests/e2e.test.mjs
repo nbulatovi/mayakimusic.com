@@ -199,12 +199,14 @@ describe('positive - the panel works', () => {
   });
 
   test('the edit is published and the live copy catches up', async () => {
+    const reload = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() });
     await waitForOut(/Reloading|Published/, { timeout: 60000 });
     assert.match(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), /DJ &amp; Producer/);
+    await reload;
+    await page.waitForFunction(() => document.querySelector('#s-state')?.textContent.includes('connected'));
   });
 
   test('uploads land in the tray with their filenames shown', async () => {
-    await page.setInputFiles('#s-drop input[type=file]', []).catch(() => {});
     const res = await page.evaluate(async (port) => {
       const fd = new FormData();
       const bin = Uint8Array.from(atob('iVBORw0KGgo='), (c) => c.charCodeAt(0));
@@ -223,9 +225,12 @@ describe('positive - the panel works', () => {
 
   test('undo rolls the change back', async () => {
     await clearOut();
+    const reload = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() });
     await page.locator('#s-undo').click();
     await waitForOut(/Undid|Nothing to undo/);
     assert.match(await outText(), /Undid/);
+    await reload;
+    await page.waitForFunction(() => document.querySelector('#s-state')?.textContent.includes('connected'));
   });
 
   test('the transcript survives a reload', async () => {
@@ -348,6 +353,11 @@ describe('errors are always visible', () => {
       await prompt(`${scenario} - go`);
       assert.match(await outText(), expected);
       assert.equal(await page.locator('#s-input').inputValue(), `${scenario} - go`);
+      if (scenario === 'fail:loggedout') {
+        await page.reload({ waitUntil: 'networkidle' });
+        assert.match(await outText(), expected);
+        assert.equal(await page.locator('#s-input').inputValue(), `${scenario} - go`);
+      }
     });
   }
 

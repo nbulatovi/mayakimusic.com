@@ -17,6 +17,7 @@
     'change the tagline',
   ];
   const TRANSCRIPT_KEY = 'mayaki-studio-transcript';
+  const DRAFT_KEY = 'mayaki-studio-draft';
 
   let api = null;
   let busy = false;
@@ -144,6 +145,13 @@
     } catch { /* ignore */ }
   }
 
+  function saveDraft(text) {
+    try {
+      if (text) sessionStorage.setItem(DRAFT_KEY, text);
+      else sessionStorage.removeItem(DRAFT_KEY);
+    } catch { /* private mode */ }
+  }
+
   /**
    * Drop "Editor offline" boxes left over from an earlier load.
    *
@@ -155,7 +163,8 @@
    */
   function clearStaleErrors() {
     try {
-      const stale = out().querySelectorAll('.s-error');
+      const stale = [...out().querySelectorAll('.s-error')]
+        .filter((box) => box.querySelector('strong')?.textContent === 'Editor offline');
       if (!stale.length) return;
       stale.forEach((n) => n.remove());
       saveTranscript();
@@ -231,6 +240,7 @@
     }
 
     const input = $('s-input');
+    saveDraft(prompt);
     input.value = '';
     input.style.height = 'auto';
     setState('busy', 'working…');
@@ -344,7 +354,10 @@
       }
     } finally {
       clearTimeout(idleTimer);
-      if (completed) freshNext = false;
+      if (completed) {
+        freshNext = false;
+        saveDraft(input.value);
+      }
       else if (!input.value) {
         input.value = prompt;
         input.dispatchEvent(new Event('input'));
@@ -541,6 +554,7 @@
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('s-form').requestSubmit(); }
     });
     $('s-input').addEventListener('input', function () {
+      saveDraft(this.value);
       this.style.height = 'auto';
       this.style.height = Math.min(200, this.scrollHeight) + 'px';
     });
@@ -604,6 +618,13 @@
     document.body.append(root);
     restoreTranscript();
     wire();
+    try {
+      const draft = sessionStorage.getItem(DRAFT_KEY);
+      if (draft) {
+        $('s-input').value = draft;
+        $('s-input').dispatchEvent(new Event('input'));
+      }
+    } catch { /* private mode */ }
 
     setInterval(refreshStatus, 20000);
     window.addEventListener('online', refreshStatus);
