@@ -29,7 +29,7 @@ browser (anywhere) → http://mayakimusic.com        static, GitHub Pages
                                                           │
                                                    127.0.0.1:4321  studio server (this PC)
                                                           │
-                                            bwrap ⟨ claude -p ⟩  cwd = this repo
+                                            bubblewrap → native Codex CLI
 ```
 
 Every successful edit commits and pushes automatically, then the panel tracks the real
@@ -43,8 +43,28 @@ Installed as a **systemd user service** (`mayaki-studio.service`, `Restart=alway
 systemctl --user status mayaki-studio      # state
 tail -f studio/.state/studio.log           # logs
 node studio/install-service.mjs            # reinstall / re-enable
-npm test                                   # 83 tests (jail + headless browser)
+npm test                                   # sandbox and headless browser tests
 ```
+
+The Studio launches the native binary at `~/.local/lib/codex-current/bin/codex`. The
+launcher's path stays the same across upgrades. Set `STUDIO_CODEX_BIN` to an absolute
+native binary path for another installation. Set `STUDIO_MODEL` to override the Studio's
+tested default model, `gpt-5.6-terra`.
+
+The Studio's private sign-in and conversation state live under
+`~/.local/state/mayaki-studio/codex-home`. To give a fresh installation its own sign-in,
+run the native CLI with this state directory and complete the ChatGPT login:
+
+```sh
+env CODEX_HOME="$HOME/.local/state/mayaki-studio/codex-home" \
+  "$HOME/.local/lib/codex-current/bin/codex" login
+```
+
+On this PC the `STUDIO_USE_LOCAL_LOGIN=1` service override lets existing Studio
+installations read the current access credential for their previously configured local
+Codex account. It checks the account and user at each launch and passes a read-only
+credential into the sandbox for that run. Sign in again on the PC if that session expires.
+For an independent Studio login, remove that override and use the command above.
 
 The tunnel URL is a Cloudflare *quick* tunnel, so it changes on every restart. The server
 writes the current one into `studio-endpoint.json` and pushes it, which is where the
@@ -57,17 +77,13 @@ a quick one — which breaks our URL and disturbs the other service. `studio/tun
 handles this; do not remove it.
 
 ### What the editor can and cannot touch
-Four independent layers, because a prompt is not a security boundary:
-
-1. **bubblewrap** — the other projects under `~/projects` are not mounted, so from inside
-   the jail they do not exist. `~/.claude` (all other projects' transcripts) is invisible too.
-2. **`--tools Read,Edit,Write,Glob,Grep`** — no Bash, no WebFetch, no Task, no MCP.
-3. **`studio/hook.mjs`** — a PreToolUse hook denying any path outside the repo, plus
-   `admin.*`, `studio/`, `tests/`, `.git/`, `.github/`, `CNAME`, `_config.yml`,
-   `package.json` and every dotfile. A **startup canary** re-verifies it on every boot;
-   the server refuses to start if it does not block. This matters because `claude -p`
-   silently ignores settings files that fail to parse.
-4. **`cwd` + `acceptEdits`** — unattended, but only in one folder.
+1. **Bubblewrap** hides the other projects and the host's Codex state. The Studio
+   pauses commands if its isolation check fails.
+2. **`studio/hook.mjs`** checks Codex tool calls. It allows file reads and edits within
+   the site and protects the editor files, Git metadata and hidden files. The startup
+   check verifies that the hook rejects a write outside the site folder.
+3. **Codex workspace write mode** runs commands in the site folder with prompts for
+   extra permissions disabled.
 
 `studio/sandbox.mjs` is the single source of truth for all path decisions. Note the
 `serving` option: `admin.js`/`admin.css` must be *served* while remaining unwritable, or
@@ -89,8 +105,7 @@ materials/unsorted/     uploads and imports; filenames stay human-readable on pu
                         because she refers to them by name in prompts
 studio/                 the server (zero npm dependencies — it must start from systemd
                         whether or not an install ever ran)
-tests/                  83 tests: sandbox.test.mjs (deterministic jail),
-                        e2e.test.mjs (headless browser, positive + forced attacks)
+tests/                  sandbox and browser tests
 ```
 
 ## Connectors
@@ -105,6 +120,7 @@ tests/                  83 tests: sandbox.test.mjs (deterministic jail),
 ## Gotchas
 - `npm` is broken on this machine (nvm's copy is missing; the Debian one lacks modules).
   `tests/ensure-browser.mjs` fetches `playwright-core` straight from the registry instead.
-  Tests drive system Chrome at `/usr/bin/google-chrome`.
+  Tests drive system Chrome at `/usr/bin/google-chrome`. If npm fails, run
+  `node tests/ensure-browser.mjs && node --test tests/*.test.mjs`.
 - No password: anyone who finds `studio-endpoint.json` can edit the site while the server
   runs. Deliberate, for now. `STUDIO_PASSWORD=…` turns auth on with no code change.

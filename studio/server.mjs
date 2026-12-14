@@ -9,14 +9,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 import {
   SITE_ROOT, checkPath, SandboxError, safeFilename, uniqueFilename,
   UPLOAD_EXT, MATERIALS_DIR, MAX_UPLOAD_BYTES,
 } from './sandbox.mjs';
-import { runAgent, ensureDirs, bwrapAvailable, STATE_DIR } from './codex-runner.mjs';
+import { runAgent, ensureDirs, bwrapAvailable, JAIL_REQUIRED, RunnerError } from './codex-runner.mjs';
 import * as git from './git.mjs';
 import * as publisher from './publish.mjs';
 import { startTunnel } from './tunnel.mjs';
@@ -120,10 +119,11 @@ function sse(res) {
     'x-accel-buffering': 'no',
   });
   const send = (event) => {
-    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+    if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
   };
-  const keepAlive = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15000);
-  return { send, close: () => { clearInterval(keepAlive); if (!res.writableEnded) res.end(); } };
+  const keepAlive = setInterval(() => { if (!res.destroyed) res.write(': ping\n\n'); }, 15000);
+  res.once('close', () => clearInterval(keepAlive));
+  return { send, close: () => { clearInterval(keepAlive); if (!res.destroyed) res.end(); } };
 }
 
 /* --------------------------------------------------------- self checking */
@@ -131,7 +131,7 @@ function sse(res) {
 /**
  * Refuse to serve unless the deny hook genuinely blocks something.
  *
- * This matters more under codex than it did under Claude: codex accepts a misspelled hook
+ * Codex accepts a misspelled hook
  * config (`preToolUse` vs `PreToolUse`) without any error and simply never fires the hook,
  * and it also skips hooks entirely unless the CLI is passed
  * --dangerously-bypass-hook-trust. Both failures are silent and both remove enforcement
@@ -140,8 +140,7 @@ function sse(res) {
 function hookCanary() {
   const hook = path.join(SITE_ROOT, 'studio', 'hook.mjs');
   // codex tool shape: apply_patch carries its paths inside the patch envelope, not in a
-  // file_path field. Using the real shape matters -- a Claude-style probe would still be
-  // denied, but only for being an unknown tool name, so the path checks would go untested.
+  // file_path field. This checks the path guard as well as the tool allowlist.
   const probe = JSON.stringify({
     tool_name: 'apply_patch',
     hook_event_name: 'PreToolUse',
@@ -256,8 +255,8 @@ async function handleUpload(req, res) {
 /* ----------------------------------------------------------- agent route */
 
 async function handleAgent(req, res) {
-  const body = await readJson(req).catch(() => ({}));
-  const prompt = String(body.prompt || '').trim();
+  const body = await readJson(req).catch(() => null);
+  const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
 
   if (!prompt) return json(res, 400, { ok: false, error: 'Say what you would like changed.' });
   if (prompt.length > 8000) return json(res, 400, { ok: false, error: 'That message is too long.' });
@@ -267,80 +266,70 @@ async function handleAgent(req, res) {
     });
   }
 
-  const stream = sse(res);
+  if (JAIL_REQUIRED && !state.jail) {
+    return json(res, 503, { ok: false, error: 'The editor’s sandbox is unavailable.',
+      hint: 'Restart the editor on the computer running it.' });
+  }
+  if (res.destroyed) return;
+  const sessionId = body.fresh === true ? null : state.sessionId;
+  let stream;
+  let run;
+  try {
+    run = runAgent({ prompt, sessionId, resume: Boolean(sessionId), onEvent: (event) => stream?.send(event) });
+  } catch (err) {
+    if (!(err instanceof RunnerError)) throw err;
+    const { code, message, hint } = err;
+    state.lastError = { code, message, hint };
+    console.warn(`editor could not start: ${code}`);
+    return json(res, 503, { ok: false, error: message, hint });
+  }
+
   const startedAt = Date.now();
-  let finished = false;
-
-  req.on('close', () => { if (!finished) state.running?.stop?.(); });
-
-  const resume = Boolean(state.sessionId) && body.fresh !== true;
-  if (body.fresh) state.sessionId = null;
-  const sessionId = state.sessionId || randomUUID();
-
-  const run = runAgent({
-    prompt,
-    sessionId,
-    resume,
-    onEvent: (e) => stream.send(e),
-  });
+  stream = sse(res);
   state.running = run;
   stream.send({ type: 'status', phase: 'thinking', jail: state.jail });
-
-  let result;
+  let completion = { ok: false };
   try {
-    result = await run.done;
+    const result = await run.done;
+    if (!result.ok) {
+      state.sessionId = result.error.code === 'MISSING_SESSION' ? null : sessionId;
+      state.lastError = result.error;
+      return;
+    }
+    state.sessionId = result.sessionId || sessionId;
+    state.lastError = null;
+
+    const changed = await git.changedFiles();
+    const siteChanged = changed.filter((f) => !f.startsWith('studio/') && !f.startsWith('tests/'));
+    if (!siteChanged.length) {
+      stream.send({ type: 'nochange', message: 'Nothing on the site was changed.' });
+      completion = { ok: true };
+      return;
+    }
+
+    if (!AUTO_PUBLISH) {
+      completion = { ok: true, changed: siteChanged, published: false };
+      return;
+    }
+
+    stream.send({ type: 'publish', phase: 'publishing', percent: 0, changed: siteChanged });
+    const out = await publisher.publish(prompt.slice(0, 100), (p) => stream.send({ type: 'publish', ...p }));
+    if (!out.ok) {
+      state.lastError = { code: out.code, message: out.reason };
+      stream.send({ type: 'error', ...state.lastError, detail: out.detail });
+      return;
+    }
+    const live = out.live?.ok === true;
+    completion = { ok: true, published: true, live, reload: live };
+  } catch (err) {
+    console.error('could not finish the editor request:', err.message);
+    state.lastError = { code: 'FAILED', message: 'The editor could not finish the request.' };
+    stream.send({ type: 'error', ...state.lastError });
   } finally {
     state.running = null;
-  }
-  state.sessionId = result.sessionId || sessionId;
-
-  if (!result.ok) {
-    state.lastError = result.error;
-    finished = true;
-    stream.send({ type: 'finished', ok: false });
+    stream.send({ type: 'finished', ...completion, durationMs: Date.now() - startedAt });
     stream.close();
-    return;
   }
-
-  // Ground truth for what changed, rather than trusting the tool calls.
-  const changed = await git.changedFiles().catch(() => []);
-  const siteChanged = changed.filter((f) => !f.startsWith('studio/') && !f.startsWith('tests/'));
-
-  if (!siteChanged.length) {
-    stream.send({ type: 'nochange', message: 'Nothing on the site was changed.' });
-    finished = true;
-    stream.send({ type: 'finished', ok: true, durationMs: Date.now() - startedAt });
-    stream.close();
-    return;
-  }
-
-  if (!AUTO_PUBLISH) {
-    finished = true;
-    stream.send({ type: 'finished', ok: true, changed: siteChanged, published: false });
-    stream.close();
-    return;
-  }
-
-  stream.send({ type: 'publish', phase: 'publishing', percent: 0, changed: siteChanged });
-  const out = await publisher.publish(prompt.slice(0, 100), (p) => stream.send({ type: 'publish', ...p }));
-
-  if (!out.ok) {
-    state.lastError = { code: out.code, message: out.reason };
-    stream.send({ type: 'error', code: out.code, message: out.reason, detail: out.detail });
-    finished = true;
-    stream.send({ type: 'finished', ok: false });
-    stream.close();
-    return;
-  }
-
-  finished = true;
-  stream.send({
-    type: 'finished', ok: true, published: true,
-    live: out.live?.ok === true,
-    reload: out.live?.ok === true,
-    durationMs: Date.now() - startedAt,
-  });
-  stream.close();
 }
 
 /* ------------------------------------------------------- static serving */
@@ -479,7 +468,7 @@ export function start() {
     console.error('The editor will not run without its safety hook working.');
     process.exit(1);
   }
-  if (!jail.ok) console.warn(`WARNING: ${jail.reason} Other layers still apply.`);
+  if (JAIL_REQUIRED && !jail.ok) console.warn(`Editor commands are paused: ${jail.reason}`);
 
   const server = http.createServer((req, res) => {
     cors(req, res);

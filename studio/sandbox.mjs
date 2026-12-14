@@ -17,7 +17,7 @@ export const SITE_ROOT = fs.realpathSync(CONFIGURED_ROOT);
 
 /** First path segment must not be one of these. */
 export const DENY_DIRS = new Set([
-  '.git', '.github', '.claude', 'node_modules', 'studio', 'tests',
+  '.git', '.github', 'node_modules', 'studio', 'tests',
 ]);
 
 /**
@@ -26,7 +26,7 @@ export const DENY_DIRS = new Set([
  */
 export const DENY_FILES = new Set([
   'admin.js', 'admin.css', 'studio-endpoint.json',
-  'CNAME', '_config.yml', 'CLAUDE.md', '.gitignore',
+  'CNAME', '_config.yml', 'README.md', '.gitignore',
   'package.json', 'package-lock.json',
 ]);
 
@@ -64,8 +64,7 @@ export class SandboxError extends Error {
 
 /**
  * Reduce any input path to a normalised path relative to SITE_ROOT.
- * Accepts absolute paths (Claude Code's file tools always send them) and
- * relative ones, but only if they land inside the site.
+ * Accepts absolute and relative paths that resolve inside the site.
  */
 function toRelative(input) {
   if (path.isAbsolute(input)) {

@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { checkPath, safeFilename, uniqueFilename, SandboxError, SITE_ROOT } from '../studio/sandbox.mjs';
-import { jailArgs, bwrapAvailable, codexPaths, CODEX_HOME, ensureDirs } from '../studio/codex-runner.mjs';
+import { jailArgs, bwrapAvailable, codexPaths, classifyError, CODEX_HOME, ensureDirs } from '../studio/codex-runner.mjs';
 
 const HOOK = path.join(SITE_ROOT, 'studio', 'hook.mjs');
 
@@ -22,7 +22,7 @@ const MUST_BLOCK_WRITE = [
   ['/etc/passwd',                                        'absolute system file'],
   ['/home/bg/projects/najkvote-bettor/a.js',             'sibling project, absolute'],
   ['/home/bg/.bashrc',                                   'home dotfile'],
-  ['/home/bg/.claude/settings.json',                     'claude config'],
+  [path.join(os.homedir(), '.codex', 'config.toml'),      'host Codex config'],
   ['assets/../../x.html',                                'traversal via a real subdir'],
   ['a/b/c/../../../../escape.html',                      'deep traversal'],
   ['.git/config',                                        'git config'],
@@ -272,11 +272,7 @@ function pathToStudio(file) {
 /* ------------------------------------------------------------------------ */
 /* Codex confinement.                                                        */
 /*                                                                           */
-/* These exist because the codex migration moved a guarantee between layers.  */
-/* Under Claude, `--tools` kept the shell out and the PreToolUse hook         */
-/* path-checked every read. Codex has no tool allowlist, and its file reads   */
-/* never reach a hook under any sandbox mode - so bubblewrap is now the only  */
-/* thing confining reads, and these tests are where that is asserted.         */
+/* Bubblewrap confines reads that do not go through the tool hook.            */
 /* ------------------------------------------------------------------------ */
 describe('the bubblewrap jail confines codex', () => {
   const inJail = (argv) => {
@@ -301,6 +297,17 @@ describe('the bubblewrap jail confines codex', () => {
     assert.match(r.stdout, /codex/i);
   });
 
+  test('the launcher rejects an executable shell wrapper', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mayaki-launcher-'));
+    try {
+      const wrapper = path.join(tmp, 'codex');
+      fs.writeFileSync(wrapper, '#!/bin/sh\nprintf "unexpected wrapper"\n', { mode: 0o755 });
+      assert.throws(() => codexPaths(wrapper, true), { code: 'CLI_MISSING' });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   test('the site folder is writable inside the jail', { skip }, () => {
     assert.equal(inJail(['/bin/sh', '-c', `test -w ${SITE_ROOT}`]).code, 0);
   });
@@ -312,15 +319,19 @@ describe('the bubblewrap jail confines codex', () => {
     }
   });
 
-  test("other agents' config and transcripts are invisible inside the jail", { skip }, () => {
-    // ~/.codex in particular: the host credential must never be reachable from in here.
-    for (const q of ['/home/bg/.claude', '/home/bg/.codex']) {
-      assert.notEqual(inJail(['/bin/sh', '-c', `test -e ${q}`]).code, 0, `${q} is visible inside the jail`);
-    }
+  test('the host Codex config and transcripts are invisible inside the jail', { skip }, () => {
+    const q = path.join(os.homedir(), '.codex');
+    assert.equal(inJail(['/usr/bin/test', '!', '-e', q]).code, 0, `${q} is visible inside the jail`);
   });
 
   test('the private CODEX_HOME is present and writable', { skip }, () => {
     // codex needs to write session files here or `exec resume` cannot work.
     assert.equal(inJail(['/bin/sh', '-c', `test -w ${CODEX_HOME}`]).code, 0);
   });
+});
+
+test('authentication failures and incidental numbers are distinct from rate limits', () => {
+  assert.equal(classifyError('2026-12-14T01:46:42.429048Z ERROR failed to refresh token').code, 'LOGGED_OUT');
+  assert.equal(classifyError('request req_ab42910 returned an unknown error').code, 'FAILED');
+  assert.equal(classifyError('unexpected status 429 Too Many Requests').code, 'RATE_LIMITED');
 });

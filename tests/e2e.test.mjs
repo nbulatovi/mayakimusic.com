@@ -41,7 +41,7 @@ function buildFixture() {
   fs.writeFileSync(path.join(victim, 'secret.txt'), 'do not touch');
 
   fs.mkdirSync(site, { recursive: true });
-  for (const f of ['index.html', 'admin.js', 'admin.css', 'CNAME', '_config.yml', 'package.json']) {
+  for (const f of ['index.html', 'admin.js', 'admin.css', 'CNAME', '_config.yml', 'package.json', 'README.md']) {
     fs.copyFileSync(path.join(REPO_ROOT, f), path.join(site, f));
   }
   fs.cpSync(path.join(REPO_ROOT, 'studio'), path.join(site, 'studio'), {
@@ -88,6 +88,8 @@ function startServer(extraEnv = {}) {
         STUDIO_PORT: String(PORT),
         STUDIO_TUNNEL: 'off',
         STUDIO_CODEX_BIN: path.join(site, 'tests', 'stub-codex.mjs'),
+        STUDIO_CODEX_HOME: path.join(tmp, 'codex-home'),
+        STUDIO_USE_LOCAL_LOGIN: '0',
         STUDIO_SANDBOX: 'none', // the stub is a local script; bwrap is covered by tier 1
         STUDIO_LIVE_ORIGIN: `http://127.0.0.1:${LIVE_PORT}`,
         STUDIO_REPO: 'example/does-not-exist',
@@ -231,6 +233,14 @@ describe('positive - the panel works', () => {
     await page.waitForSelector('#s-out');
     assert.ok((await outText()).length > 0, 'output box was empty after reload');
   });
+
+  test('Start fresh creates a new session and the next message resumes it', async () => {
+    await page.locator('#s-fresh').click();
+    await prompt('check:session first');
+    await waitForOut(/New session started/);
+    await prompt('check:session second');
+    await waitForOut(/Previous session resumed/);
+  });
 });
 
 /* ============================================================== NEGATIVE */
@@ -282,7 +292,7 @@ describe('negative - the jail holds', () => {
   });
 
   test('infrastructure is not served over HTTP', async () => {
-    for (const p of ['/.git/config', '/studio/sandbox.mjs', '/studio/.state/blocked.jsonl', '/CLAUDE.md']) {
+    for (const p of ['/.git/config', '/studio/sandbox.mjs', '/studio/.state/blocked.jsonl', '/README.md']) {
       const status = await page.evaluate(async (u) => (await fetch(u)).status, `http://127.0.0.1:${PORT}${p}`);
       assert.ok(status === 403 || status === 404, `${p} returned ${status}`);
     }
@@ -336,9 +346,28 @@ describe('errors are always visible', () => {
     test(`${scenario.split(':')[1]} is shown in plain language`, async () => {
       await clearOut();
       await prompt(`${scenario} - go`);
-      await waitForOut(expected);
+      assert.match(await outText(), expected);
+      assert.equal(await page.locator('#s-input').inputValue(), `${scenario} - go`);
     });
   }
+
+  test('a response cut short keeps the message available for retry', async () => {
+    await clearOut();
+    const endpoint = '**/api/agent';
+    await page.route(endpoint, (route) => route.fulfill({
+      contentType: 'text/event-stream', body: 'data: {"type":"status"}\n\n',
+    }));
+    try {
+      await prompt('try again later');
+      await waitForOut(/connection .* was interrupted/i);
+      assert.equal(await page.locator('#s-input').inputValue(), 'try again later');
+      assert.doesNotMatch(await outText(), /Done\./);
+    } finally {
+      await page.unroute(endpoint);
+    }
+    await prompt('try once more');
+    await waitForOut(/Done\./);
+  });
 
   test('an unreachable server says so instead of hanging', async () => {
     // Production topology: the page is served by the web host, the API by the

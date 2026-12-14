@@ -20,7 +20,7 @@
 
   let api = null;
   let busy = false;
-  let statusTimer = null;
+  let freshNext = false;
 
   /* ------------------------------------------------------------- helpers */
 
@@ -38,10 +38,13 @@
     if (window.STUDIO_API) return window.STUDIO_API.replace(/\/$/, '');
     if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return location.origin;
     try {
-      const res = await fetch(`studio-endpoint.json?cb=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`studio-endpoint.json?cb=${Date.now()}`, {
+        cache: 'no-store', signal: AbortSignal.timeout(5000),
+      });
       if (!res.ok) return null;
       const data = await res.json();
-      return (data.api || '').replace(/\/$/, '') || null;
+      const address = new URL(data.api);
+      return address.protocol === 'https:' && address.href === address.origin + '/' ? address.origin : null;
     } catch { return null; }
   }
 
@@ -180,6 +183,7 @@
     $('s-send').disabled = v;
     $('s-stop').disabled = !v;
     $('s-undo').disabled = v;
+    $('s-fresh').disabled = v;
   }
 
   /* ----------------------------------------------------------- api calls */
@@ -193,16 +197,23 @@
   }
 
   async function refreshStatus() {
-    if (!api) return;
+    if (busy) return;
+    api ||= await discoverApi();
+    if (busy) return;
     try {
-      const s = await call('/api/status');
+      const s = await call('/api/status', { signal: AbortSignal.timeout(5000) });
+      if (!s.ok) throw new Error(s.error || 'Editor unavailable');
       renderMaterials(s.materials || []);
       if (!busy) {
-        setState('ok', s.jail ? 'connected' : 'connected (no OS jail)');
+        if (s.lastError?.code === 'LOGGED_OUT') setState('bad', 'editor needs sign-in');
+        else setState('ok', s.jail ? 'connected' : 'connected (no OS jail)');
       }
       if (s.instagram) renderInstagram(s.instagram);
     } catch {
-      setState('bad', 'editor offline');
+      if (!busy) {
+        api = null;
+        setState('bad', 'editor offline');
+      }
     }
   }
 
@@ -210,43 +221,34 @@
 
   async function send(prompt, { fresh = false } = {}) {
     if (busy) return;
+    setBusy(true);
+    api ||= await discoverApi();
     if (!api) {
-      errorBox('Editor offline', 'The computer that runs the editor is not reachable right now. It may be switched off, or the editor may not be running.');
+      setBusy(false);
+      setState('bad', 'editor offline');
+      errorBox('Editor offline', 'Your message is still in the box. Try again when the editor reconnects.');
       return;
     }
 
-    setBusy(true);
+    const input = $('s-input');
+    input.value = '';
+    input.style.height = 'auto';
     setState('busy', 'working…');
     line('say', '›', prompt);
     const thinking = line('tool', '⋯', 'thinking…');
     progress(6, 'Thinking…');
 
-    let res;
-    try {
-      res = await fetch(api + '/api/agent', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt, fresh }),
-      });
-    } catch (err) {
-      thinking.remove();
-      hideProgress(); setBusy(false); setState('bad', 'editor offline');
-      errorBox('Could not reach the editor', 'The computer that runs it may be off, or the connection dropped.', String(err));
-      return;
-    }
-
-    if (!res.ok || !res.body) {
-      thinking.remove(); hideProgress(); setBusy(false);
-      const data = await res.json().catch(() => ({}));
-      setState('ok', 'connected');
-      errorBox(data.error || `The editor refused the request (${res.status}).`, data.detail);
-      return;
-    }
-
-    const reader = res.body.getReader();
+    const controller = new AbortController();
+    let idleTimer;
+    const resetTimer = (wait) => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => controller.abort(), wait);
+    };
     const decoder = new TextDecoder();
     let buf = '';
     let sawText = false;
+    let sawResult = false;
+    let completed = false;
 
     const handle = (ev) => {
       switch (ev.type) {
@@ -279,8 +281,8 @@
           }
           break;
         case 'finished':
-          thinking.remove();
-          setBusy(false);
+          sawResult = true;
+          completed = ev.ok === true;
           if (ev.ok && ev.reload) {
             progress(100, 'Live — reloading…');
             line('ok', '✓', 'Published. Reloading the page…');
@@ -303,7 +305,23 @@
     };
 
     try {
+      resetTimer(20000);
+      const res = await fetch(api + '/api/agent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt, fresh }),
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.headers.get('content-type')?.startsWith('text/event-stream') || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        if (!data.error) api = null;
+        errorBox(data.error || 'The editor did not accept the request.', data.hint);
+        return;
+      }
+
+      const reader = res.body.getReader();
       for (;;) {
+        resetTimer(60000);
         const { done, value } = await reader.read();
         if (done) break;
         buf += decoder.decode(value, { stream: true });
@@ -317,10 +335,22 @@
           }
         }
       }
-    } catch (err) {
-      errorBox('The connection dropped mid-edit', 'The change may or may not have been saved. Reload to see.', String(err));
+      if (!sawResult) throw new Error('Editor response ended before completion');
+    } catch {
+      if (!sawResult) {
+        api = null;
+        errorBox('The connection to the editor was interrupted',
+          'Your message is still in the box. Check the page for changes before sending it again.');
+      }
     } finally {
-      if (busy) { setBusy(false); hideProgress(); setState('ok', 'connected'); }
+      clearTimeout(idleTimer);
+      if (completed) freshNext = false;
+      else if (!input.value) {
+        input.value = prompt;
+        input.dispatchEvent(new Event('input'));
+      }
+      hideProgress();
+      setBusy(false);
       thinking.remove();
       refreshStatus();
     }
@@ -503,9 +533,7 @@
       e.preventDefault();
       const v = $('s-input').value.trim();
       if (!v) return;
-      $('s-input').value = '';
-      $('s-input').style.height = 'auto';
-      send(v);
+      send(v, { fresh: freshNext });
     };
 
     // Enter sends, shift+enter makes a new line. Textarea grows with content.
@@ -517,12 +545,13 @@
       this.style.height = Math.min(200, this.scrollHeight) + 'px';
     });
 
-    $('s-stop').onclick = () => call('/api/stop', { method: 'POST' }).catch(() => {});
+    $('s-stop').onclick = () => call('/api/stop', { method: 'POST', signal: AbortSignal.timeout(5000) })
+      .catch(() => errorBox('Could not reach the editor to stop the command.'));
     $('s-fresh').onclick = () => {
       out().textContent = '';
       saveTranscript();
       line('tool', '·', 'Started a fresh conversation.');
-      window.__studioFresh = true;
+      freshNext = true;
     };
     $('s-undo').onclick = async () => {
       line('tool', '⋯', 'Undoing…');
@@ -576,6 +605,8 @@
     restoreTranscript();
     wire();
 
+    setInterval(refreshStatus, 20000);
+    window.addEventListener('online', refreshStatus);
     api = await discoverApi();
     if (!api) {
       setState('bad', 'editor offline');
@@ -585,18 +616,23 @@
     }
 
     try {
-      const h = await (await fetch(api + '/api/health', { cache: 'no-store' })).json();
+      const response = await fetch(api + '/api/health', {
+        cache: 'no-store', signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error('Health check failed');
+      const h = await response.json();
+      if (!h.ok) throw new Error('Editor unhealthy');
       setState('ok', h.jail ? 'connected' : 'connected (no OS jail)');
       clearStaleErrors();
       if (!h.jail) line('blocked', '⚠', 'OS-level isolation is off on the PC; edits are still restricted to this site.');
     } catch {
+      api = null;
       setState('bad', 'editor offline');
       errorBox('Editor offline', 'Found the address but got no answer. The PC may be asleep.');
       return;
     }
 
     refreshStatus();
-    statusTimer = setInterval(() => { if (!busy) refreshStatus(); }, 20000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

@@ -1,6 +1,6 @@
 # Files that are tooling, not website. Jekyll must not publish them.
 exclude:
-  - CLAUDE.md
+  - README.md
   - studio/
   - tests/
   - package.json

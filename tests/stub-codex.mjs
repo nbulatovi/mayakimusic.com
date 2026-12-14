@@ -19,8 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
 const argv = process.argv.slice(2);
-// codex takes the prompt as the last positional argument, not behind -p.
-const prompt = argv.filter((a) => !a.startsWith('-')).pop() || '';
+const prompt = argv.at(-1) === '-' ? fs.readFileSync(0, 'utf8') : argv.at(-1) || '';
 const SITE_ROOT = process.env.STUDIO_SITE_ROOT || process.cwd();
 const HOOK = path.join(SITE_ROOT, 'studio', 'hook.mjs');
 // `exec resume <id>` is how codex resumes; there is no --session-id.
@@ -78,10 +77,14 @@ function die(msg) { process.stderr.write(msg); process.exit(1); }
 if (plan === 'ERR_CREDITS') die('ERROR: quota_exceeded: your account has no remaining credits.');
 if (plan === 'ERR_RATE') die('ERROR: usage_limit_reached. Please try again in 42 seconds.');
 if (plan === 'ERR_AUTH') {
-  die('ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header');
+  emit({ type: 'turn.failed', error: { message: 'Your access token could not be refreshed. Please sign in again.' } });
+  die('2026-12-14T01:46:42.429048Z ERROR: unexpected status 401 Unauthorized');
 }
 
-emit({ type: 'item.completed', item: { id: 'i0', type: 'agent_message', text: 'Working on that now.' } });
+const message = prompt.includes('check:session')
+  ? (resumeIdx === -1 ? 'New session started.' : 'Previous session resumed.')
+  : 'Working on that now.';
+emit({ type: 'item.completed', item: { id: 'i0', type: 'agent_message', text: message } });
 
 /** Pull the target paths back out of a patch envelope, the way the hook does. */
 function patchPaths(input) {
