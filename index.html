@@ -344,7 +344,23 @@
             margin-bottom: 2.2rem;
         }
 
-        .hero-portrait { --h: 285; }
+        .hero-portrait {
+            aspect-ratio: 4 / 5;
+            overflow: hidden;
+            border-radius: 16px;
+            border: 1px solid var(--line);
+            background: #17131a;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38), 0 0 45px rgba(124, 58, 237, 0.16);
+        }
+
+        .hero-portrait img,
+        .gallery-photo img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .hero-portrait img { object-position: center top; }
 
         /* ---------- socials ---------- */
 
@@ -530,6 +546,20 @@
             grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
             gap: clamp(0.6rem, 2vw, 1rem);
         }
+
+        .gallery-photo {
+            aspect-ratio: 4 / 5;
+            overflow: hidden;
+            border-radius: 16px;
+            border: 1px solid var(--line);
+            background: #17131a;
+        }
+
+        .gallery-photo img {
+            transition: transform 0.35s ease;
+        }
+
+        .gallery-photo:hover img { transform: scale(1.04); }
 
         /* ---------- about ---------- */
 
@@ -722,7 +752,9 @@
                         </a>
                     </div>
                 </div>
-                <div class="ph ph-tall hero-portrait" data-label="Press photo"></div>
+                <div class="hero-portrait">
+                    <img src="materials/unsorted/26500.jpg" alt="Mayaki in a black leather top and skirt" fetchpriority="high">
+                </div>
             </div>
         </section>
 
@@ -847,12 +879,10 @@
                 <p class="eyebrow">Photos</p>
                 <h2 class="section-title">Gallery</h2>
                 <div class="gallery">
-                    <div class="ph ph-tall" style="--h: 275" data-label="Photo"></div>
-                    <div class="ph ph-tall" style="--h: 310" data-label="Photo"></div>
-                    <div class="ph ph-tall" style="--h: 195" data-label="Photo"></div>
-                    <div class="ph ph-tall" style="--h: 250" data-label="Photo"></div>
-                    <div class="ph ph-tall" style="--h: 330" data-label="Photo"></div>
-                    <div class="ph ph-tall" style="--h: 225" data-label="Photo"></div>
+                    <figure class="gallery-photo"><img src="materials/unsorted/26498.jpg" alt="Mayaki holding DJ decks" loading="lazy"></figure>
+                    <figure class="gallery-photo"><img src="materials/unsorted/29139.webp" alt="Mayaki at the decks in headphones" loading="lazy"></figure>
+                    <figure class="gallery-photo"><img src="materials/unsorted/29153.jpg" alt="Mayaki with DJ decks and headphones" loading="lazy"></figure>
+                    <figure class="gallery-photo"><img src="materials/unsorted/27128.jpg" alt="Mayaki in sunglasses with headphones" loading="lazy"></figure>
                 </div>
             </div>
         </section>
