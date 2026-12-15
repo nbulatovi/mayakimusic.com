@@ -10,10 +10,12 @@ import { SITE_ROOT } from './sandbox.mjs';
 const NODE_BIN = process.execPath;
 const NODE_DIR = path.resolve(path.dirname(NODE_BIN), '..');
 const USER_DIR = os.homedir();
-// The shared CLI on PATH can be a wrapper for another project. Follow the native
-// installation's upgrade symlink directly and resolve it anew for each run.
-const CODEX_BIN = process.env.STUDIO_CODEX_BIN ||
-  path.join(USER_DIR, '.local', 'lib', 'codex-current', 'bin', 'codex');
+const NATIVE_INSTALLS = path.join(USER_DIR, '.local', 'lib');
+const STUDIO_CODEX_BIN = path.join(NATIVE_INSTALLS, 'mayaki-studio-codex', 'bin', 'codex');
+// Prefer the Studio's own native CLI so it can be updated independently.
+const CODEX_BIN = process.env.STUDIO_CODEX_BIN || (fs.existsSync(STUDIO_CODEX_BIN)
+  ? STUDIO_CODEX_BIN
+  : path.join(NATIVE_INSTALLS, 'codex-current', 'bin', 'codex'));
 export const JAIL_REQUIRED = process.env.STUDIO_SANDBOX !== 'none';
 
 export class RunnerError extends Error {
@@ -59,10 +61,8 @@ const BLOCK_LOG = path.join(STATE_DIR, 'blocked.jsonl');
 const HOOK = path.join(SITE_ROOT, 'studio', 'hook.mjs');
 const CODEX_CONFIG = path.join(CODEX_HOME, 'config.toml');
 
-// Keep the model tested with the Studio's file tools when the CLI default changes.
-const MODEL = process.env.STUDIO_MODEL || 'gpt-5.6-terra';
-/** Editors get driven from a phone; max effort is too slow to feel responsive. */
-const EFFORT = process.env.STUDIO_EFFORT || 'medium';
+const MODEL = process.env.STUDIO_MODEL || 'gpt-6.3-astra';
+const EFFORT = process.env.STUDIO_EFFORT || 'high';
 const RUN_TIMEOUT_MS = Number(process.env.STUDIO_TIMEOUT_MS || 10 * 60 * 1000);
 const USE_LOCAL_LOGIN = process.env.STUDIO_USE_LOCAL_LOGIN === '1';
 const AUTH_HINT = USE_LOCAL_LOGIN

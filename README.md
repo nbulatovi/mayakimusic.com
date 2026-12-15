@@ -46,10 +46,10 @@ node studio/install-service.mjs            # reinstall / re-enable
 npm test                                   # sandbox and headless browser tests
 ```
 
-The Studio launches the native binary at `~/.local/lib/codex-current/bin/codex`. The
-launcher's path stays the same across upgrades. Set `STUDIO_CODEX_BIN` to an absolute
-native binary path for another installation. Set `STUDIO_MODEL` to override the Studio's
-tested default model, `gpt-5.6-terra`.
+The Studio prefers its own native binary at `~/.local/lib/mayaki-studio-codex/bin/codex`
+and otherwise uses `~/.local/lib/codex-current/bin/codex`. Set `STUDIO_CODEX_BIN` to use
+another native installation. The default is GPT-6.3 Astra with high reasoning, tested
+with Codex CLI 0.177.4. Use `STUDIO_MODEL` and `STUDIO_EFFORT` to override those settings.
 
 The Studio's private sign-in and conversation state live under
 `~/.local/state/mayaki-studio/codex-home`. To give a fresh installation its own sign-in,
