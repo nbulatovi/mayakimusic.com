@@ -570,6 +570,21 @@
             align-items: center;
         }
 
+        .about-portrait {
+            aspect-ratio: 4 / 5;
+            overflow: hidden;
+            border-radius: 16px;
+            border: 1px solid var(--line);
+            background: #17131a;
+        }
+
+        .about-portrait img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center top;
+        }
+
         .about-grid .lede + .lede { margin-top: 1rem; }
 
         .facts {
@@ -891,7 +906,9 @@
         <!-- ---------- about ---------- -->
         <section id="about">
             <div class="wrap about-grid">
-                <div class="ph ph-tall" style="--h: 300" data-label="Portrait"></div>
+                <figure class="about-portrait">
+                    <img src="materials/unsorted/26498.jpg" alt="Mayaki holding DJ decks" loading="lazy">
+                </figure>
                 <div>
                     <p class="eyebrow">Biography</p>
                     <h2 class="section-title">About</h2>
