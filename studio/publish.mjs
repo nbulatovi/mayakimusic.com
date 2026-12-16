@@ -14,7 +14,7 @@ import * as git from './git.mjs';
 const exec = promisify(execFile);
 
 export const REPO = process.env.STUDIO_REPO || 'nbulatovi/mayakimusic.com';
-export const LIVE_ORIGIN = process.env.STUDIO_LIVE_ORIGIN || 'http://mayakimusic.com';
+export const LIVE_ORIGIN = process.env.STUDIO_LIVE_ORIGIN || 'https://mayakimusic.com';
 const INDEX = path.join(SITE_ROOT, 'index.html');
 
 /** One line, so detecting and restoring it is unambiguous. */

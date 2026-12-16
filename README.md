@@ -7,24 +7,25 @@ in plain language, from her phone.
 
 ## Repository
 - **GitHub**: https://github.com/nbulatovi/mayakimusic.com
-- **Live site**: http://mayakimusic.com
+- **Live site**: https://mayakimusic.com
 
 ## Hosting & Deployment
 - **GitHub Pages** (legacy build from `main`, root `/`), custom domain via `CNAME`
 - DNS on **Namecheap**: 4x A records (`@` → `185.199.108-111.153`), CNAME (`www` → `nbulatovi.github.io`)
 - Any push to `main` rebuilds Pages (~40s)
-- **HTTP only.** GitHub has never issued the Let's Encrypt certificate for the custom
-  domain — `https://` serves the generic `*.github.io` cert and fails hostname validation.
-  Provisioning was re-triggered on 2026-08-22. `https_enforced` stays **false** until a
-  real cert appears; everything is built to work over plain HTTP either way.
+- GitHub Pages supplies the TLS certificate for the apex and `www`. HTTPS enforcement
+  is enabled and HTTP requests redirect to the secure site. Browser preload registration
+  also needs GitHub to serve the HSTS header. Check eligibility at
+  [hstspreload.org](https://hstspreload.org/?domain=mayakimusic.com).
 
 ## Mayaki Studio
 
-The editor panel at the bottom of the page. GitHub Pages is static, so the panel is only
-the front end — the work happens on the home PC.
+The **Admin** button at the bottom opens the PIN form. A correct PIN unlocks the editor
+and remembers the browser for 30 days. **Sign out** clears the cookie and revokes that
+session. GitHub Pages serves the front end and the editor runs on the home PC.
 
 ```
-browser (anywhere) → http://mayakimusic.com        static, GitHub Pages
+browser (anywhere) → https://mayakimusic.com       static, GitHub Pages
    panel reads studio-endpoint.json  ──────────►   https://<random>.trycloudflare.com
                                                           │
                                                    127.0.0.1:4321  studio server (this PC)
@@ -45,6 +46,19 @@ tail -f studio/.state/studio.log           # logs
 node studio/install-service.mjs            # reinstall / re-enable
 npm test                                   # sandbox and headless browser tests
 ```
+
+To set or rotate the Admin PIN on the PC, enter five digits when prompted:
+
+```sh
+read -rsp "Admin PIN: " mayaki_pin
+printf '\n'
+printf '%s\n' "$mayaki_pin" | node studio/admin-auth.mjs
+unset mayaki_pin
+systemctl --user restart mayaki-studio
+```
+
+Studio keeps the PIN hash and revocable sessions in its private local state. PIN
+rotation clears all remembered sessions.
 
 The Studio prefers its own native binary at `~/.local/lib/mayaki-studio-codex/bin/codex`
 and otherwise uses `~/.local/lib/codex-current/bin/codex`. Set `STUDIO_CODEX_BIN` to use
@@ -122,5 +136,3 @@ tests/                  sandbox and browser tests
   `tests/ensure-browser.mjs` fetches `playwright-core` straight from the registry instead.
   Tests drive system Chrome at `/usr/bin/google-chrome`. If npm fails, run
   `node tests/ensure-browser.mjs && node --test tests/*.test.mjs`.
-- No password: anyone who finds `studio-endpoint.json` can edit the site while the server
-  runs. Deliberate, for now. `STUDIO_PASSWORD=…` turns auth on with no code change.

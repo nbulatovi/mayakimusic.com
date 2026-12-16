@@ -18,10 +18,14 @@
   ];
   const TRANSCRIPT_KEY = 'mayaki-studio-transcript';
   const DRAFT_KEY = 'mayaki-studio-draft';
+  const OPEN_KEY = 'mayaki-studio-open';
+  const COOKIE = '__Host-mayaki-studio';
 
   let api = null;
   let busy = false;
   let freshNext = false;
+  let token = document.cookie.split('; ').find((entry) => entry.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+  let unlocked = false;
 
   /* ------------------------------------------------------------- helpers */
 
@@ -55,9 +59,22 @@
   root.id = 'studio';
   root.innerHTML = `
     <div class="s-wrap">
+      <button class="s-btn s-admin" id="s-admin" type="button" aria-expanded="false" aria-controls="s-admin-body">Admin</button>
+      <div id="s-admin-body" hidden>
+      <form class="s-login" id="s-login">
+        <label for="s-pin">Admin PIN</label>
+        <div class="s-login-row">
+          <input class="s-input" id="s-pin" type="password" inputmode="numeric"
+            autocomplete="current-password" pattern="[0-9]{5}" minlength="5" maxlength="5" required>
+          <button class="s-btn primary" id="s-unlock" type="submit">Unlock</button>
+        </div>
+        <p class="s-login-status" id="s-login-status" role="status"></p>
+      </form>
+      <div id="s-editor" hidden>
       <div class="s-head">
         <span class="s-title">Site editor</span>
         <span class="s-status"><span class="s-dot" id="s-dot"></span><span id="s-state">connecting…</span></span>
+        <button class="s-btn" id="s-sign-out" type="button">Sign out</button>
       </div>
 
       <form class="s-form" id="s-form">
@@ -99,6 +116,8 @@
         <div class="s-tray" id="s-tray"></div>
         <div class="s-empty" id="s-empty">Nothing uploaded yet. Add photos, video or audio above,
           then tell me to use them by name.</div>
+      </div>
+      </div>
       </div>
     </div>`;
 
@@ -193,31 +212,50 @@
     $('s-stop').disabled = !v;
     $('s-undo').disabled = v;
     $('s-fresh').disabled = v;
+    $('s-sign-out').disabled = v;
   }
 
   /* ----------------------------------------------------------- api calls */
 
+  async function request(path, options = {}) {
+    api ||= await discoverApi();
+    if (!api) throw new Error('Editor offline');
+    const sentToken = token;
+    const headers = new Headers(options.headers);
+    if (sentToken) headers.set('authorization', 'Bearer ' + sentToken);
+    const res = await fetch(api + path, { ...options, headers, credentials: 'omit', redirect: 'error' });
+    if (res.status === 401 && path !== '/api/login' && sentToken && sentToken === token) {
+      rememberSession('', 0);
+      showLogin('Enter your PIN to unlock the editor again.');
+    }
+    return res;
+  }
+
   async function call(path, opts = {}) {
-    if (!api) throw new Error('offline');
-    const res = await fetch(api + path, { ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
+    const res = await request(path, {
+      ...opts,
+      headers: opts.body ? { 'content-type': 'application/json', ...opts.headers } : opts.headers,
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok && !data.error) throw new Error(`Server returned ${res.status}`);
     return data;
   }
 
+  function renderStatus(s) {
+    renderMaterials(s.materials || []);
+    if (!busy) {
+      if (s.lastError?.code === 'LOGGED_OUT') setState('bad', 'editor needs sign-in');
+      else setState('ok', s.jail ? 'connected' : 'connected (no OS jail)');
+    }
+    if (s.instagram) renderInstagram(s.instagram);
+  }
+
   async function refreshStatus() {
-    if (busy) return;
-    api ||= await discoverApi();
-    if (busy) return;
+    if (busy || !unlocked || $('s-admin-body').hidden) return;
     try {
       const s = await call('/api/status', { signal: AbortSignal.timeout(5000) });
       if (!s.ok) throw new Error(s.error || 'Editor unavailable');
-      renderMaterials(s.materials || []);
-      if (!busy) {
-        if (s.lastError?.code === 'LOGGED_OUT') setState('bad', 'editor needs sign-in');
-        else setState('ok', s.jail ? 'connected' : 'connected (no OS jail)');
-      }
-      if (s.instagram) renderInstagram(s.instagram);
+      if (unlocked) renderStatus(s);
     } catch {
       if (!busy) {
         api = null;
@@ -226,10 +264,106 @@
     }
   }
 
+  /* ----------------------------------------------------------- Admin PIN */
+
+  function rememberSession(value, maxAge) {
+    token = value;
+    // This cookie belongs to the site, even when the API tunnel changes address.
+    document.cookie = `${COOKIE}=${value}; Path=/; Max-Age=${maxAge}; Secure; SameSite=Strict`;
+  }
+
+  function showLogin(message = '') {
+    unlocked = false;
+    $('s-editor').hidden = true;
+    $('s-login').hidden = false;
+    $('s-login-status').textContent = message;
+  }
+
+  function showEditor(status) {
+    unlocked = true;
+    $('s-login').hidden = true;
+    $('s-editor').hidden = false;
+    $('s-pin').value = '';
+    clearStaleErrors();
+    renderStatus(status);
+  }
+
+  async function restoreSession() {
+    if (!token) return;
+    try {
+      const status = await call('/api/status', { signal: AbortSignal.timeout(5000) });
+      if (status.ok && token) showEditor(status);
+      else if (token) showLogin(status.error || 'Could not open the editor.');
+    } catch {
+      api = null;
+      showLogin('The editor is offline. Try opening Admin again when it reconnects.');
+    }
+  }
+
+  async function openAdmin(focus = false) {
+    if (!window.isSecureContext) {
+      location.assign('https://mayakimusic.com/#studio');
+      return;
+    }
+    $('s-admin-body').hidden = false;
+    $('s-admin').setAttribute('aria-expanded', 'true');
+    try { sessionStorage.setItem(OPEN_KEY, '1'); } catch { /* private mode */ }
+    if (unlocked) return refreshStatus();
+    showLogin(token ? 'Checking your sign-in…' : '');
+    await restoreSession();
+    if (focus && !unlocked) $('s-pin').focus();
+  }
+
+  async function unlock() {
+    if (!window.isSecureContext || $('s-admin-body').hidden || $('s-unlock').disabled) return;
+    const field = $('s-pin');
+    $('s-unlock').disabled = true;
+    $('s-login-status').textContent = '';
+    try {
+      const result = await call('/api/login', {
+        method: 'POST',
+        body: JSON.stringify({ pin: field.value }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!result.ok) {
+        $('s-login-status').textContent = result.error;
+        field.select();
+        return;
+      }
+      field.value = '';
+      rememberSession(result.token, result.maxAge);
+      await restoreSession();
+      if (unlocked) $('s-input').focus();
+    } catch {
+      api = null;
+      showLogin('The editor is offline. Try again in a moment.');
+    } finally {
+      $('s-unlock').disabled = false;
+    }
+  }
+
+  async function signOut() {
+    $('s-sign-out').disabled = true;
+    try { await call('/api/logout', { method: 'POST', signal: AbortSignal.timeout(5000) }); }
+    catch { /* Clear this browser's cookie even if the editor is unreachable. */ }
+    rememberSession('', 0);
+    out().textContent = '';
+    $('s-input').value = '';
+    $('s-tray').textContent = '';
+    $('s-connect').textContent = '';
+    $('s-connect').hidden = true;
+    freshNext = true;
+    saveTranscript();
+    saveDraft('');
+    showLogin('Signed out of this browser.');
+    $('s-sign-out').disabled = false;
+    $('s-pin').focus();
+  }
+
   /* ------------------------------------------------------------ the run */
 
   async function send(prompt, { fresh = false } = {}) {
-    if (busy) return;
+    if (busy || !unlocked) return;
     setBusy(true);
     api ||= await discoverApi();
     if (!api) {
@@ -316,7 +450,7 @@
 
     try {
       resetTimer(20000);
-      const res = await fetch(api + '/api/agent', {
+      const res = await request('/api/agent', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ prompt, fresh }),
@@ -428,8 +562,7 @@
 
   async function upload(files) {
     const list = [...files];
-    if (!list.length) return;
-    if (!api) { errorBox('Editor offline', 'Cannot upload while the editor is unreachable.'); return; }
+    if (!list.length || !unlocked) return;
 
     const fd = new FormData();
     for (const f of list) fd.append('files', f, f.name);
@@ -438,7 +571,7 @@
     $('s-upbar').firstElementChild.style.width = '15%';
 
     try {
-      const res = await fetch(api + '/api/materials', { method: 'POST', body: fd });
+      const res = await request('/api/materials', { method: 'POST', body: fd });
       $('s-upbar').firstElementChild.style.width = '100%';
       const data = await res.json().catch(() => ({}));
 
@@ -535,6 +668,17 @@
   /* ------------------------------------------------------------- wiring */
 
   function wire() {
+    $('s-admin').onclick = () => {
+      if ($('s-admin-body').hidden) openAdmin(true);
+      else {
+        $('s-admin-body').hidden = true;
+        $('s-admin').setAttribute('aria-expanded', 'false');
+        try { sessionStorage.removeItem(OPEN_KEY); } catch { /* private mode */ }
+      }
+    };
+    $('s-login').onsubmit = (event) => { event.preventDefault(); unlock(); };
+    $('s-sign-out').onclick = signOut;
+
     for (const s of SUGGESTIONS) {
       const chip = el('button', 's-chip', s);
       chip.type = 'button';
@@ -600,6 +744,7 @@
     }
     drop.addEventListener('drop', (e) => upload(e.dataTransfer.files));
     window.addEventListener('paste', (e) => {
+      if (!unlocked || $('s-admin-body').hidden) return;
       const files = [...(e.clipboardData?.files || [])];
       if (files.length) upload(files);
     });
@@ -614,7 +759,7 @@
 
   /* --------------------------------------------------------------- boot */
 
-  async function boot() {
+  function boot() {
     document.body.append(root);
     restoreTranscript();
     wire();
@@ -624,36 +769,13 @@
         $('s-input').value = draft;
         $('s-input').dispatchEvent(new Event('input'));
       }
+      if (window.isSecureContext && (sessionStorage.getItem(OPEN_KEY) === '1' || location.hash === '#studio')) {
+        openAdmin();
+      }
     } catch { /* private mode */ }
 
     setInterval(refreshStatus, 20000);
     window.addEventListener('online', refreshStatus);
-    api = await discoverApi();
-    if (!api) {
-      setState('bad', 'editor offline');
-      errorBox('Editor offline',
-        'The computer that runs the editor is not reachable. Start it there, or wait a minute if it just restarted.');
-      return;
-    }
-
-    try {
-      const response = await fetch(api + '/api/health', {
-        cache: 'no-store', signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) throw new Error('Health check failed');
-      const h = await response.json();
-      if (!h.ok) throw new Error('Editor unhealthy');
-      setState('ok', h.jail ? 'connected' : 'connected (no OS jail)');
-      clearStaleErrors();
-      if (!h.jail) line('blocked', '⚠', 'OS-level isolation is off on the PC; edits are still restricted to this site.');
-    } catch {
-      api = null;
-      setState('bad', 'editor offline');
-      errorBox('Editor offline', 'Found the address but got no answer. The PC may be asleep.');
-      return;
-    }
-
-    refreshStatus();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

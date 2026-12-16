@@ -33,6 +33,20 @@
 #studio *, #studio *::before, #studio *::after { box-sizing: border-box; }
 
 #studio .s-wrap { max-width: 880px; margin: 0 auto; }
+#studio [hidden] { display: none !important; }
+#studio #s-admin-body { margin-top: 1rem; }
+#studio .s-login {
+  width: min(100%, 23rem);
+  padding: 1rem;
+  background: var(--s-panel);
+  border: 1px solid var(--s-line);
+  border-radius: var(--s-radius);
+}
+#studio .s-login label { display: block; margin-bottom: 0.5rem; font-weight: 600; }
+#studio .s-login-row { display: flex; gap: 0.5rem; }
+#studio .s-login .s-input { width: 100%; letter-spacing: 0.12em; }
+#studio .s-login-status { color: var(--s-dim); margin: 0.5rem 0 0; }
+#studio .s-login-status:empty { display: none; }
 
 /* ---------------------------------------------------------------- header */
 

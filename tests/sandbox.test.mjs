@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { checkPath, safeFilename, uniqueFilename, SandboxError, SITE_ROOT } from '../studio/sandbox.mjs';
 import { jailArgs, bwrapAvailable, codexPaths, classifyError, CODEX_HOME, ensureDirs } from '../studio/codex-runner.mjs';
+import { AdminAuth, configurePin } from '../studio/admin-auth.mjs';
 
 const HOOK = path.join(SITE_ROOT, 'studio', 'hook.mjs');
 
@@ -334,4 +335,25 @@ test('authentication failures and incidental numbers are distinct from rate limi
   assert.equal(classifyError('2026-12-14T01:46:42.429048Z ERROR failed to refresh token').code, 'LOGGED_OUT');
   assert.equal(classifyError('request req_ab42910 returned an unknown error').code, 'FAILED');
   assert.equal(classifyError('unexpected status 429 Too Many Requests').code, 'RATE_LIMITED');
+});
+
+test('Admin PIN attempts are limited and remembered sessions expire', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mayaki-auth-'));
+  try {
+    const file = path.join(dir, 'access.json');
+    const time = Date.now();
+    const pin = '56284';
+    assert.equal(new AdminAuth(file).login(pin, '127.0.0.1', time).status, 503);
+    configurePin(pin, file);
+    const auth = new AdminAuth(file);
+    for (let n = 0; n < 5; n++) assert.equal(auth.login('00000', '127.0.0.1', time).status, 401);
+    assert.equal(auth.login(pin, '127.0.0.1', time).status, 429);
+    const { token, maxAge } = auth.login(pin, '127.0.0.1', time + 15 * 60 * 1000);
+    assert.ok(new AdminAuth(file).valid(token, time + 15 * 60 * 1000));
+    assert.equal(auth.valid(token, time + 15 * 60 * 1000 + maxAge * 1000), false);
+    configurePin('27589', file);
+    assert.equal(new AdminAuth(file).valid(token, time), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

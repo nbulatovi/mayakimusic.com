@@ -16,11 +16,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { png, bytes } from './fixtures.mjs';
+import { configurePin } from '../studio/admin-auth.mjs';
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const CHROME = process.env.STUDIO_TEST_CHROME || '/usr/bin/google-chrome';
 const PORT = 4399;
 const LIVE_PORT = 4398;
+const TEST_PIN = '52684';
+const COOKIE = '__Host-mayaki-studio';
 
 let tmp, site, victim, live, server, browser, page, liveServer;
 let consoleErrors = [];
@@ -41,6 +44,7 @@ function buildFixture() {
   fs.writeFileSync(path.join(victim, 'secret.txt'), 'do not touch');
 
   fs.mkdirSync(site, { recursive: true });
+  configurePin(TEST_PIN, path.join(tmp, 'auth', 'access.json'));
   for (const f of ['index.html', 'admin.js', 'admin.css', 'CNAME', '_config.yml', 'package.json', 'README.md']) {
     fs.copyFileSync(path.join(REPO_ROOT, f), path.join(site, f));
   }
@@ -89,6 +93,7 @@ function startServer(extraEnv = {}) {
         STUDIO_TUNNEL: 'off',
         STUDIO_CODEX_BIN: path.join(site, 'tests', 'stub-codex.mjs'),
         STUDIO_CODEX_HOME: path.join(tmp, 'codex-home'),
+        STUDIO_ADMIN_FILE: path.join(tmp, 'auth', 'access.json'),
         STUDIO_USE_LOCAL_LOGIN: '0',
         STUDIO_SANDBOX: 'none', // the stub is a local script; bwrap is covered by tier 1
         STUDIO_LIVE_ORIGIN: `http://127.0.0.1:${LIVE_PORT}`,
@@ -115,6 +120,17 @@ async function stopServer() {
   server.kill('SIGTERM');
   await Promise.race([p, new Promise((r) => setTimeout(r, 3000))]);
   server = null;
+}
+
+async function unlock(target, pin = TEST_PIN) {
+  await target.locator('#s-pin').fill(pin);
+  await target.locator('#s-unlock').click();
+}
+
+async function sessionHeader(target = page) {
+  const session = (await target.context().cookies()).find((cookie) => cookie.name === COOKIE);
+  assert.ok(session, 'the admin browser should have a session cookie');
+  return `Bearer ${session.value}`;
 }
 
 /** Send a prompt through the actual UI and wait for the run to settle. */
@@ -148,7 +164,8 @@ before(async () => {
   await startLiveServer();
   await startServer();
   browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox'] });
-  page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  page = await context.newPage();
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
@@ -165,12 +182,27 @@ after(async () => {
 /* ============================================================== POSITIVE */
 
 describe('positive - the panel works', () => {
-  test('renders at the bottom of the page and connects', async () => {
+  test('Admin at the bottom opens a numeric PIN form and unlocks the panel', async () => {
     assert.equal(await page.locator('#studio').count(), 1);
-    await page.waitForFunction(() => document.querySelector('#s-state').textContent.includes('connected'), null, { timeout: 10000 });
+    assert.equal(await page.locator('#s-input').isVisible(), false);
+    const refused = await fetch(`http://127.0.0.1:${PORT}/api/agent`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+    });
+    assert.equal(refused.status, 401);
     const box = await page.locator('#studio').boundingBox();
     const hero = await page.locator('.hero').boundingBox();
-    assert.ok(box.y >= hero.y + hero.height - 2, 'panel should sit below the hero');
+    assert.ok(box.y >= hero.y + hero.height - 2, 'Admin should sit below the hero');
+    await page.locator('#s-admin').click();
+    assert.equal(await page.locator('#s-pin').getAttribute('inputmode'), 'numeric');
+    await unlock(page, '00000');
+    await page.waitForFunction(() => document.querySelector('#s-login-status').textContent.includes('incorrect'));
+    assert.equal(await page.locator('#s-input').isVisible(), false);
+    await unlock(page);
+    await page.locator('#s-input').waitFor({ state: 'visible' });
+    const cookie = (await page.context().cookies()).find((entry) => entry.name === COOKIE);
+    assert.ok(cookie?.secure);
+    assert.equal(cookie.sameSite, 'Strict');
+    assert.ok(cookie.expires > Math.floor(Date.now() / 1000));
   });
 
   test('the page has no horizontal overflow on a phone', async () => {
@@ -207,13 +239,13 @@ describe('positive - the panel works', () => {
   });
 
   test('uploads land in the tray with their filenames shown', async () => {
-    const res = await page.evaluate(async (port) => {
+    const res = await page.evaluate(async ({ port, authorization }) => {
       const fd = new FormData();
       const bin = Uint8Array.from(atob('iVBORw0KGgo='), (c) => c.charCodeAt(0));
       fd.append('files', new Blob([bin], { type: 'image/png' }), 'Sunset Shoot 2.png');
-      const r = await fetch(`http://127.0.0.1:${port}/api/materials`, { method: 'POST', body: fd });
+      const r = await fetch(`http://127.0.0.1:${port}/api/materials`, { method: 'POST', body: fd, headers: { authorization } });
       return r.json();
-    }, PORT);
+    }, { port: PORT, authorization: await sessionHeader() });
     assert.equal(res.saved[0].name, 'sunset-shoot-2.png', 'filename was not made readable');
     assert.ok(exists('materials/unsorted/sunset-shoot-2.png'));
 
@@ -245,6 +277,20 @@ describe('positive - the panel works', () => {
     await waitForOut(/New session started/);
     await prompt('check:session second');
     await waitForOut(/Previous session resumed/);
+  });
+
+  test('a remembered cookie works in a new tab and after a Studio restart', async () => {
+    await stopServer();
+    await startServer();
+    const other = await page.context().newPage();
+    try {
+      await other.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
+      await other.locator('#s-admin').click();
+      await other.locator('#s-input').waitFor({ state: 'visible' });
+      assert.equal(await other.locator('#s-pin').isVisible(), false);
+    } finally {
+      await other.close();
+    }
   });
 });
 
@@ -311,14 +357,14 @@ describe('negative - the jail holds', () => {
   });
 
   test('uploads cannot escape the materials folder or smuggle a script', async () => {
-    const res = await page.evaluate(async (port) => {
+    const res = await page.evaluate(async ({ port, authorization }) => {
       const fd = new FormData();
       fd.append('files', new Blob(['x'], { type: 'image/png' }), '../../../evil.png');
       fd.append('files', new Blob(['<script>'], { type: 'text/html' }), 'evil.html');
       fd.append('files', new Blob(['#!/bin/sh'], { type: 'text/plain' }), 'evil.sh');
-      const r = await fetch(`http://127.0.0.1:${port}/api/materials`, { method: 'POST', body: fd });
+      const r = await fetch(`http://127.0.0.1:${port}/api/materials`, { method: 'POST', body: fd, headers: { authorization } });
       return r.json();
-    }, PORT);
+    }, { port: PORT, authorization: await sessionHeader() });
 
     assert.equal(res.saved.length, 1, 'only the renamed png should be accepted');
     assert.equal(res.saved[0].name, 'evil.png');
@@ -386,20 +432,32 @@ describe('errors are always visible', () => {
     const offlinePage = await browser.newPage({ viewport: { width: 420, height: 900 } });
     await offlinePage.addInitScript((port) => { window.STUDIO_API = `http://127.0.0.1:${port}`; }, PORT);
     await offlinePage.goto(`http://127.0.0.1:${LIVE_PORT}/index.html`, { waitUntil: 'domcontentloaded' });
+    await offlinePage.locator('#s-admin').click();
+    await unlock(offlinePage);
     await offlinePage.waitForFunction(
-      () => /offline/i.test(document.querySelector('#s-state')?.textContent || ''),
+      () => /offline/i.test(document.querySelector('#s-login-status')?.textContent || ''),
       null, { timeout: 20000 },
     );
-    assert.match(await offlinePage.locator('#s-out').innerText(), /offline/i);
+    assert.match(await offlinePage.locator('#s-login-status').innerText(), /offline/i);
     await offlinePage.close();
     await startServer();
+  });
+
+  test('sign out removes the cookie and revokes the session', async () => {
+    const authorization = await sessionHeader();
+    await page.locator('#s-sign-out').click();
+    await page.locator('#s-pin').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#s-input').isVisible(), false);
+    assert.ok(!(await page.context().cookies()).some((cookie) => cookie.name === COOKIE));
+    const revoked = await fetch(`http://127.0.0.1:${PORT}/api/status`, { headers: { authorization } });
+    assert.equal(revoked.status, 401);
   });
 
   test('the panel logged no unexpected console errors', () => {
     // The negative tests deliberately fetch forbidden paths and trip the
     // limiter, so those responses are expected noise.
     const unexpected = consoleErrors.filter(
-      (e) => !/Failed to fetch|net::ERR|Load failed|status of (403|404|409|429|502)/i.test(e));
+      (e) => !/Failed to fetch|net::ERR|Load failed|status of (401|403|404|409|429|502)/i.test(e));
     assert.deepEqual(unexpected, [], `panel console errors: ${unexpected.join(' | ')}`);
   });
 });

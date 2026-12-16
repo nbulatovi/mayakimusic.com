@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { execFileSync } from 'node:child_process';
+import { isIP } from 'node:net';
 
 import {
   SITE_ROOT, checkPath, SandboxError, safeFilename, uniqueFilename,
@@ -21,19 +22,17 @@ import * as publisher from './publish.mjs';
 import { startTunnel } from './tunnel.mjs';
 import { importYouTube } from './connectors/youtube.mjs';
 import * as instagram from './connectors/instagram.mjs';
+import { AdminAuth } from './admin-auth.mjs';
 
 const PORT = Number(process.env.STUDIO_PORT || 4321);
 const HOST = '127.0.0.1';
-/** Empty by default: she asked for no password for now. One env var turns it on. */
-const PASSWORD = process.env.STUDIO_PASSWORD || '';
 const AUTO_PUBLISH = process.env.STUDIO_AUTO_PUBLISH !== 'off';
 const MATERIALS_ABS = path.join(SITE_ROOT, MATERIALS_DIR);
 
 const ALLOWED_ORIGINS = [
-  'http://mayakimusic.com', 'https://mayakimusic.com',
-  'http://www.mayakimusic.com', 'https://www.mayakimusic.com',
-  'http://nbulatovi.github.io', 'https://nbulatovi.github.io',
+  'https://mayakimusic.com', 'https://www.mayakimusic.com',
 ];
+const DEV_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -54,6 +53,7 @@ const state = {
   selfTest: null,
   tunnelUrl: null,
   lastError: null,
+  admin: null,
 };
 
 /* ------------------------------------------------------- small utilities */
@@ -64,15 +64,17 @@ const json = (res, code, body) => {
   res.end(payload);
 };
 
+function trustedOrigin(origin) {
+  return ALLOWED_ORIGINS.includes(origin) || origin === state.tunnelUrl || DEV_ORIGIN.test(origin);
+}
+
 function cors(req, res) {
   const origin = req.headers.origin;
-  if (origin && (ALLOWED_ORIGINS.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-      || /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(origin))) {
+  if (origin && trustedOrigin(origin)) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('vary', 'Origin');
-    res.setHeader('access-control-allow-credentials', 'true');
   }
-  res.setHeader('access-control-allow-headers', 'content-type, x-studio-password');
+  res.setHeader('access-control-allow-headers', 'content-type, authorization');
   res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
 }
 
@@ -94,9 +96,13 @@ function rateLimited(req, pathname, max = 60, windowMs = 600000) {
   return list.length > max;
 }
 
-function authed(req) {
-  if (!PASSWORD) return true;
-  return req.headers['x-studio-password'] === PASSWORD;
+function sessionToken(req) {
+  return req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+}
+
+function loginAddress(req) {
+  const forwarded = req.headers['cf-connecting-ip'];
+  return typeof forwarded === 'string' && isIP(forwarded) ? forwarded : req.socket.remoteAddress;
 }
 
 async function readJson(req) {
@@ -386,12 +392,26 @@ async function route(req, res) {
   if (p === '/api/health') {
     return json(res, 200, {
       ok: true, jail: state.jail, selfTest: state.selfTest,
-      autoPublish: AUTO_PUBLISH, needsPassword: Boolean(PASSWORD),
+      autoPublish: AUTO_PUBLISH, needsPin: true,
     });
   }
 
   if (p.startsWith('/api/')) {
-    if (!authed(req)) return json(res, 401, { ok: false, error: 'Wrong password.' });
+    if (req.headers.origin && !trustedOrigin(req.headers.origin)) {
+      return json(res, 403, { ok: false, error: 'Open the secure Mayaki site to use Studio.' });
+    }
+    if (req.method === 'POST' && p === '/api/login') {
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+        return json(res, 415, { ok: false, error: 'Use the Admin PIN form.' });
+      }
+      const body = await readJson(req).catch(() => null);
+      const { status, token, maxAge, error, retryAfter } = state.admin.login(body?.pin, loginAddress(req));
+      if (retryAfter) res.setHeader('retry-after', retryAfter);
+      return json(res, status, token ? { ok: true, token, maxAge } : { ok: false, error });
+    }
+    if (!state.admin.valid(sessionToken(req))) {
+      return json(res, 401, { ok: false, error: 'Enter the Admin PIN to unlock the editor.' });
+    }
     if (rateLimited(req, p)) {
       return json(res, 429, { ok: false, error: 'Too many requests. Wait a few minutes.' });
     }
@@ -399,6 +419,9 @@ async function route(req, res) {
 
   try {
     switch (`${req.method} ${p}`) {
+      case 'POST /api/logout':
+        state.admin.logout(sessionToken(req));
+        return json(res, 200, { ok: true });
       case 'GET /api/status': {
         const [head, unpushed] = await Promise.all([
           git.headInfo().catch(() => null), git.unpushedCount().catch(() => 0),
@@ -458,6 +481,8 @@ async function route(req, res) {
 
 export function start() {
   ensureDirs();
+  state.admin = new AdminAuth();
+  if (!state.admin.configured) console.warn('Studio Admin is locked because the PIN is not configured.');
   const hook = hookCanary();
   const jail = jailCanary();
   state.jail = jail.ok;
