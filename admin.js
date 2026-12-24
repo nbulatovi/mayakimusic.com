@@ -26,6 +26,11 @@
   let freshNext = false;
   let token = document.cookie.split('; ').find((entry) => entry.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
   let unlocked = false;
+  let remoteBusy = false;
+  let undoInfo = null;
+  let pendingUndo = null;
+  const UNDO_KEY = 'mayaki-studio-pending-undo';
+  try { pendingUndo = JSON.parse(sessionStorage.getItem(UNDO_KEY)); } catch { /* private mode */ }
 
   /* ------------------------------------------------------------- helpers */
 
@@ -207,12 +212,15 @@
 
   function setBusy(v) {
     busy = v;
-    $('s-input').disabled = v;
-    $('s-send').disabled = v;
-    $('s-stop').disabled = !v;
-    $('s-undo').disabled = v;
-    $('s-fresh').disabled = v;
+    const working = v || remoteBusy;
+    $('s-input').disabled = working;
+    $('s-send').disabled = working;
+    $('s-stop').disabled = !working;
+    $('s-undo').disabled = working || (!pendingUndo && undoInfo?.available === false);
+    $('s-fresh').disabled = working;
     $('s-sign-out').disabled = v;
+    for (const id of ['s-up-photo', 's-up-video', 's-up-audio', 's-ig', 's-yt']) $(id).disabled = working;
+    for (const button of root.querySelectorAll('.s-del')) button.disabled = working;
   }
 
   /* ----------------------------------------------------------- api calls */
@@ -237,14 +245,18 @@
       headers: opts.body ? { 'content-type': 'application/json', ...opts.headers } : opts.headers,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok && !data.error) throw new Error(`Server returned ${res.status}`);
+    if (!res.ok) return { ...data, ok: false, error: data.error || data.reason || data.message || `The server could not complete the request (${res.status}).` };
     return data;
   }
 
   function renderStatus(s) {
     renderMaterials(s.materials || []);
+    remoteBusy = Boolean(s.busy);
+    undoInfo = s.undo || null;
+    setBusy(busy);
     if (!busy) {
       if (s.lastError?.code === 'LOGGED_OUT') setState('bad', 'editor needs sign-in');
+      else if (remoteBusy) setState('busy', 'saving a change…');
       else setState('ok', s.jail ? 'connected' : 'connected (no OS jail)');
     }
     if (s.instagram) renderInstagram(s.instagram);
@@ -353,6 +365,8 @@
     $('s-connect').textContent = '';
     $('s-connect').hidden = true;
     freshNext = true;
+    pendingUndo = null;
+    try { sessionStorage.removeItem(UNDO_KEY); } catch { /* private mode */ }
     saveTranscript();
     saveDraft('');
     showLogin('Signed out of this browser.');
@@ -503,6 +517,65 @@
     }
   }
 
+  async function undo() {
+    if (busy || remoteBusy || !unlocked) return;
+    setBusy(true);
+    pendingUndo ||= { requestId: crypto.randomUUID(), target: undoInfo?.target || null };
+    try { sessionStorage.setItem(UNDO_KEY, JSON.stringify(pendingUndo)); } catch { /* private mode */ }
+    line('tool', '⋯', 'Undoing…');
+    progress(5, 'Restoring the previous edit…');
+    const clearPending = () => {
+      pendingUndo = null;
+      try { sessionStorage.removeItem(UNDO_KEY); } catch { /* private mode */ }
+    };
+    let finished = false;
+    try {
+      const response = await request('/api/undo', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...pendingUndo, stream: true }), signal: AbortSignal.timeout(420000),
+      });
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+        const result = await response.json().catch(() => ({}));
+        if (!result.undoApplied) clearPending();
+        if (result.ok) line('tool', '·', result.message || 'There are no more edits to undo.');
+        else errorBox('Could not undo that edit', result.error || result.reason || 'The editor could not complete Undo. Try again.');
+        return;
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary;
+        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+          const record = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
+          for (const row of record.split('\n')) {
+            if (!row.startsWith('data: ')) continue;
+            const event = JSON.parse(row.slice(6));
+            if (event.type === 'publish') progress(10 + (event.percent || 0) * 0.9, 'Publishing the restored page…');
+            if (event.type !== 'finished') continue;
+            finished = true;
+            if (!event.ok) {
+              errorBox('Undo was saved; publishing needs another try', event.error, event.detail);
+              continue;
+            }
+            clearPending();
+            freshNext = true;
+            line('ok', '✓', event.live ? `Undid: ${event.undone}. Reloading…` : `Undid: ${event.undone}. Saved; the public site may still be updating.`);
+            if (event.live) setTimeout(() => location.reload(), 1200);
+          }
+        }
+      }
+      if (!finished) throw new Error('Undo response ended before completion');
+    } catch (err) {
+      errorBox('The Undo connection was interrupted', 'Press Undo again to check the same request safely. It will not undo an extra edit.', String(err));
+    } finally {
+      hideProgress(); setBusy(false); refreshStatus();
+    }
+  }
+
   /* ---------------------------------------------------------- materials */
 
   function renderMaterials(items) {
@@ -562,7 +635,7 @@
 
   async function upload(files) {
     const list = [...files];
-    if (!list.length || !unlocked) return;
+    if (!list.length || !unlocked || busy || remoteBusy) return;
 
     const fd = new FormData();
     for (const f of list) fd.append('files', f, f.name);
@@ -711,14 +784,7 @@
       line('tool', '·', 'Started a fresh conversation.');
       freshNext = true;
     };
-    $('s-undo').onclick = async () => {
-      line('tool', '⋯', 'Undoing…');
-      try {
-        const r = await call('/api/undo', { method: 'POST' });
-        if (r.ok) { line('ok', '✓', `Undid: ${r.undone}. Reloading…`); setTimeout(() => location.reload(), 1500); }
-        else errorBox('Nothing to undo', r.reason);
-      } catch (err) { errorBox('Undo failed', String(err)); }
-    };
+    $('s-undo').onclick = undo;
     $('s-history').onclick = async () => {
       try {
         const r = await call('/api/history');

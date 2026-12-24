@@ -23,6 +23,7 @@ import { startTunnel } from './tunnel.mjs';
 import { importYouTube } from './connectors/youtube.mjs';
 import * as instagram from './connectors/instagram.mjs';
 import { AdminAuth } from './admin-auth.mjs';
+import { withSiteMutation, mutationBusy, SiteBusyError } from './operations.mjs';
 
 const PORT = Number(process.env.STUDIO_PORT || 4321);
 const HOST = '127.0.0.1';
@@ -47,6 +48,7 @@ const MIME = {
 /* ------------------------------------------------------------------ state */
 
 const state = {
+  ready: false,
   sessionId: null,
   running: null,          // { stop(), startedAt }
   jail: false,
@@ -253,7 +255,7 @@ async function handleUpload(req, res) {
   }
 
   if (saved.length && AUTO_PUBLISH) {
-    publisher.publish(`uploaded ${saved.map((s) => s.name).join(', ')}`.slice(0, 120)).catch(() => {});
+    await publisher.publish(`uploaded ${saved.map((s) => s.name).join(', ')}`.slice(0, 120), () => {}, { kind: 'asset', waitForLive: false });
   }
   json(res, rejected.length && !saved.length ? 400 : 200, { ok: true, saved, rejected, materials: listMaterials() });
 }
@@ -277,12 +279,15 @@ async function handleAgent(req, res) {
       hint: 'Restart the editor on the computer running it.' });
   }
   if (res.destroyed) return;
+  try { await git.beginEdit(); }
+  catch (err) { return json(res, 409, { ok: false, code: err.code || 'EDIT_RECOVERY', error: err.message }); }
   const sessionId = body.fresh === true ? null : state.sessionId;
   let stream;
   let run;
   try {
     run = runAgent({ prompt, sessionId, resume: Boolean(sessionId), onEvent: (event) => stream?.send(event) });
   } catch (err) {
+    await git.finishEdit();
     if (!(err instanceof RunnerError)) throw err;
     const { code, message, hint } = err;
     state.lastError = { code, message, hint };
@@ -298,7 +303,7 @@ async function handleAgent(req, res) {
   try {
     const result = await run.done;
     if (!result.ok) {
-      state.sessionId = result.error.code === 'MISSING_SESSION' ? null : sessionId;
+      state.sessionId = null;
       state.lastError = result.error;
       return;
     }
@@ -314,6 +319,7 @@ async function handleAgent(req, res) {
     }
 
     if (!AUTO_PUBLISH) {
+      await git.commitAll(prompt.slice(0, 100));
       completion = { ok: true, changed: siteChanged, published: false };
       return;
     }
@@ -332,6 +338,15 @@ async function handleAgent(req, res) {
     state.lastError = { code: 'FAILED', message: 'The editor could not finish the request.' };
     stream.send({ type: 'error', ...state.lastError });
   } finally {
+    try {
+      const recovery = await git.finishEdit();
+      if (recovery.restored) stream.send({ type: 'text', text: 'The incomplete edit was put back. Your previous site is safe.' });
+    } catch (err) {
+      console.error('edit recovery failed:', err.message);
+      state.lastError = { code: 'EDIT_RECOVERY', message: 'The edit needs recovery before another change. Your files have been preserved.' };
+      stream.send({ type: 'error', ...state.lastError });
+      completion.ok = false;
+    }
     state.running = null;
     stream.send({ type: 'finished', ...completion, durationMs: Date.now() - startedAt });
     stream.close();
@@ -383,9 +398,11 @@ function serveStatic(req, res, urlPath) {
 
 /* ------------------------------------------------------------- routing */
 
-async function route(req, res) {
+async function route(req, res, locked = false) {
   const url = new URL(req.url, 'http://studio');
   const p = url.pathname;
+
+  if (!state.ready) return json(res, 503, { ok: false, error: 'The editor is finishing recovery. Try again in a moment.' });
 
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
@@ -412,8 +429,17 @@ async function route(req, res) {
     if (!state.admin.valid(sessionToken(req))) {
       return json(res, 401, { ok: false, error: 'Enter the Admin PIN to unlock the editor.' });
     }
-    if (rateLimited(req, p)) {
+    if (!locked && rateLimited(req, p)) {
       return json(res, 429, { ok: false, error: 'Too many requests. Wait a few minutes.' });
+    }
+  }
+
+  if (!locked && p.startsWith('/api/') && ['POST', 'DELETE'].includes(req.method)
+      && !['/api/login', '/api/logout', '/api/stop'].includes(p)) {
+    try { return await withSiteMutation(() => route(req, res, true), { wait: false }); }
+    catch (err) {
+      if (!(err instanceof SiteBusyError)) throw err;
+      return json(res, 409, { ok: false, code: err.code, error: err.message });
     }
   }
 
@@ -423,11 +449,11 @@ async function route(req, res) {
         state.admin.logout(sessionToken(req));
         return json(res, 200, { ok: true });
       case 'GET /api/status': {
-        const [head, unpushed] = await Promise.all([
-          git.headInfo().catch(() => null), git.unpushedCount().catch(() => 0),
+        const [head, unpushed, undo] = await Promise.all([
+          git.headInfo().catch(() => null), git.unpushedCount().catch(() => 0), git.undoStatus(),
         ]);
         return json(res, 200, {
-          ok: true, jail: state.jail, selfTest: state.selfTest, busy: Boolean(state.running),
+          ok: true, jail: state.jail, selfTest: state.selfTest, busy: mutationBusy(), undo,
           head, unpushed, tunnelUrl: state.tunnelUrl, lastError: state.lastError,
           materials: listMaterials(), instagram: instagram.status(),
         });
@@ -440,9 +466,32 @@ async function route(req, res) {
       case 'POST /api/materials': return await handleUpload(req, res);
       case 'GET /api/history': return json(res, 200, { ok: true, history: await git.history(20) });
       case 'POST /api/undo': {
-        const r = await git.undoLast();
-        if (r.ok && AUTO_PUBLISH) await publisher.publish(`undo ${r.undone}`.slice(0, 100)).catch(() => {});
-        return json(res, r.ok ? 200 : 409, r);
+        const body = await readJson(req).catch(() => null);
+        if (!body || (body.requestId && !/^[A-Za-z0-9_-]{1,128}$/.test(body.requestId))
+            || (body.target && !/^[a-f0-9]{40}$/.test(body.target))) {
+          return json(res, 400, { ok: false, error: 'The Undo request was invalid. Refresh the page and try again.' });
+        }
+        const r = await git.undoLast({ requestId: body.requestId, expectedTarget: body.target });
+        if (!r.ok) return json(res, 409, { ...r, error: r.reason });
+        if (!r.undone) return json(res, 200, r);
+        state.sessionId = null;
+        const stream = body.stream === true ? sse(res) : null;
+        stream?.send({ type: 'undo', ...r });
+        let result = { ...r, published: false, live: false };
+        try {
+          if (AUTO_PUBLISH) {
+            const out = await publisher.publish(`undo ${r.undone}`, (p) => stream?.send({ type: 'publish', ...p }),
+              { kind: 'maintenance', waitForLive: Boolean(stream) });
+            result = { ...result, ok: out.ok, published: out.ok, live: out.live?.ok === true,
+              error: out.ok ? undefined : out.reason, detail: out.detail, undoApplied: true };
+          }
+          if (!stream) return json(res, result.ok ? 200 : 502, result);
+          stream.send({ type: 'finished', ...result });
+        } catch (err) {
+          if (!stream) return json(res, 502, { ok: false, undoApplied: true, error: 'Undo was saved, but publishing needs another try.' });
+          stream.send({ type: 'finished', ok: false, undoApplied: true, error: 'Undo was saved, but publishing needs another try.' });
+        } finally { stream?.close(); }
+        return;
       }
       case 'POST /api/publish': {
         const out = await publisher.publish('manual publish');
@@ -465,7 +514,7 @@ async function route(req, res) {
       const name = decodeURIComponent(p.slice('/api/materials/'.length));
       const { abs } = checkPath(path.join(MATERIALS_DIR, name));
       if (fs.existsSync(abs)) fs.unlinkSync(abs);
-      if (AUTO_PUBLISH) publisher.publish(`removed ${name}`.slice(0, 100)).catch(() => {});
+      if (AUTO_PUBLISH) await publisher.publish(`removed ${name}`.slice(0, 100), () => {}, { kind: 'asset', waitForLive: false });
       return json(res, 200, { ok: true, materials: listMaterials() });
     }
 
@@ -479,7 +528,7 @@ async function route(req, res) {
 
 /* --------------------------------------------------------------- start */
 
-export function start() {
+export async function start() {
   ensureDirs();
   state.admin = new AdminAuth();
   if (!state.admin.configured) console.warn('Studio Admin is locked because the PIN is not configured.');
@@ -512,6 +561,13 @@ export function start() {
   });
 
   server.listen(PORT, HOST, async () => {
+    // Bind first: a duplicate process must never recover another live editor's work.
+    try { await withSiteMutation(() => git.recoverEdit()); }
+    catch (err) {
+      state.lastError = { code: 'EDIT_RECOVERY', message: 'An interrupted edit needs recovery. Your files have been preserved.' };
+      console.error('startup edit recovery:', err.message);
+    }
+    state.ready = true;
     console.log(`studio listening on http://${HOST}:${PORT}  (jail: ${jail.ok ? 'on' : 'OFF'})`);
     if (process.env.STUDIO_TUNNEL !== 'off') {
       startTunnel(PORT, (url) => { state.tunnelUrl = url; }).catch((e) => console.error('tunnel:', e.message));
@@ -520,4 +576,4 @@ export function start() {
   return server;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) start();
+if (import.meta.url === `file://${process.argv[1]}`) start().catch((err) => { console.error(err); process.exitCode = 1; });

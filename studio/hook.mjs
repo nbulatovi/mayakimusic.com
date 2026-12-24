@@ -54,8 +54,22 @@ function isReadOnlyShell(command) {
   if (/[;&|><`$(){}\n\r]/.test(cmd)) {
     return { ok: false, why: 'shell operators (pipes, redirection, chaining) are not allowed' };
   }
-  const parts = cmd.trim().split(/\s+/);
+  // Strip shell quotes before checking paths: a quoted absolute path is still
+  // absolute. Backslash/expansion syntax is deliberately unsupported.
+  if (/\\/.test(cmd)) return { ok: false, why: 'shell escapes are not supported; use a plain quoted filename' };
+  const parts = [];
+  const tokens = /\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^\s"'\\]+))/gy;
+  let offset = 0;
+  while (offset < cmd.trimEnd().length) {
+    tokens.lastIndex = offset;
+    const token = tokens.exec(cmd);
+    if (!token) return { ok: false, why: 'the command has unsupported quoting' };
+    parts.push(token[1] ?? token[2] ?? token[3]); offset = tokens.lastIndex;
+  }
   const argv0 = (parts[0] || '').split('/').pop();
+  if (parts[0]?.includes('/') && ![`/bin/${argv0}`, `/usr/bin/${argv0}`].includes(parts[0])) {
+    return { ok: false, why: 'only the system read-only commands are available' };
+  }
   if (!READ_ONLY_CMDS.has(argv0)) {
     return { ok: false, why: `only read-only commands are allowed, not "${argv0}"` };
   }
@@ -63,10 +77,33 @@ function isReadOnlyShell(command) {
   if (argv0 === 'sed' && parts.some((a) => /^-.*i/.test(a))) {
     return { ok: false, why: 'sed -i edits files in place' };
   }
-  if (argv0 === 'find' && parts.some((a) => a === '-delete' || a === '-exec' || a === '-execdir' || a === '-fprint')) {
+  if (argv0 === 'sed') {
+    if (parts[1] !== '-n' || !/^\d+(?:,\d+)?p$/.test(parts[2] || '')) {
+      return { ok: false, why: "only read-only sed ranges such as sed -n '1,200p' index.html are available" };
+    }
+    return { ok: true, args: parts.slice(3) };
+  }
+  if (argv0 === 'find' && parts.some((a) => /^-(?:delete|exec|ok|fprint|fls)/.test(a))) {
     return { ok: false, why: 'find with -exec/-delete can modify files' };
   }
-  return { ok: true, args: parts.slice(1).filter((a) => !a.startsWith('-')) };
+  if (['find', 'rg', 'grep', 'egrep', 'fgrep'].includes(argv0) && parts.some((a) => ['-L', '-H', '-R', '--follow', '--dereference-recursive'].includes(a))) {
+    return { ok: false, why: 'recursive reads may not follow symlinks outside the website' };
+  }
+  if (argv0 === 'sort' && parts.some((a) => /^--(?:output|compress-program|temporary-directory|files0-from)/.test(a) || /^-[^-]*[oT]/.test(a))) {
+    return { ok: false, why: 'sort may not write output files or run a program' };
+  }
+  if (argv0 === 'uniq' && parts.slice(1).filter((a) => !a.startsWith('-')).length > 1) {
+    return { ok: false, why: 'uniq may not write an output file' };
+  }
+  if (argv0 === 'rg' && parts.some((a) => a.startsWith('--pre') || a.startsWith('--hostname-bin'))) {
+    return { ok: false, why: 'rg may not launch another program' };
+  }
+  if (['rg', 'grep', 'egrep', 'fgrep', 'file'].includes(argv0) && parts.some((a) => a.startsWith('--file') || /^-[^-]*f/.test(a))) {
+    return { ok: false, why: 'read the site file directly instead of using an external file list' };
+  }
+  const optionPaths = parts.slice(1).filter((a) => a.startsWith('-') && a.includes('/')).map((a) =>
+    a.includes('=') ? a.slice(a.indexOf('=') + 1) : a.replace(/^-[A-Za-z]+/, ''));
+  return { ok: true, args: [...parts.slice(1).filter((a) => !a.startsWith('-')), ...optionPaths] };
 }
 const BLOCK_LOG = path.join(SITE_ROOT, 'studio', '.state', 'blocked.jsonl');
 
@@ -91,10 +128,11 @@ function pathsIn(toolName, input) {
   const push = (v) => { if (typeof v === 'string' && v.trim().length) out.push(v.trim()); };
   push(input?.file_path);          // tolerated if a future tool uses the simple shape
   push(input?.path);
-  if (typeof input?.command === 'string') {
+  for (const patch of [typeof input === 'string' ? input : null, input?.command, input?.patch, input?.input]) {
+    if (typeof patch !== 'string') continue;
     const re = /^\*\*\* (?:Update File|Add File|Delete File|Move to):\s*(.+)$/gm;
     let m;
-    while ((m = re.exec(input.command)) !== null) push(m[1]);
+    while ((m = re.exec(patch)) !== null) push(m[1]);
   }
   return out;
 }
@@ -142,6 +180,13 @@ function main() {
 
   // Shell calls: narrow to read-only commands, then path-check their arguments.
   if (SHELL_TOOLS.has(toolName)) {
+    if (toolInput.env || toolInput.environment || (toolInput.shell && !['/bin/bash', '/bin/sh', '/usr/bin/bash', '/usr/bin/sh'].includes(toolInput.shell))) {
+      deny('The read-only terminal cannot change its environment or interpreter.', { tool: toolName });
+    }
+    for (const directory of [toolInput.cwd, toolInput.workdir].filter(Boolean)) {
+      try { checkPath(directory, { write: false, allowRoot: true }); }
+      catch { deny('The terminal must stay inside the website folder.', { tool: toolName }); }
+    }
     const verdict = isReadOnlyShell(toolInput?.command);
     if (!verdict.ok) {
       deny(`That command is not allowed in the site editor: ${verdict.why}.`,
@@ -161,7 +206,11 @@ function main() {
   }
 
   const isWrite = toolName === 'apply_patch';
-  for (const p of pathsIn(toolName, toolInput)) {
+  const paths = pathsIn(toolName, toolInput);
+  if ((isWrite || toolName === 'read_file' || toolName === 'view_image') && !paths.length) {
+    deny('The file operation did not identify a safe site path.', { tool: toolName });
+  }
+  for (const p of paths) {
     try {
       checkPath(p, { write: isWrite, allowRoot: !isWrite });
     } catch (err) {

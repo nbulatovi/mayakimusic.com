@@ -12,6 +12,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { SITE_ROOT } from './sandbox.mjs';
 import * as git from './git.mjs';
+import { withSiteMutation } from './operations.mjs';
 
 /**
  * cloudflared reads $HOME/.cloudflared automatically. This machine already has
@@ -36,23 +37,25 @@ export function readEndpoint() {
 }
 
 async function publishEndpoint(url) {
-  const current = readEndpoint();
-  if (current?.api === url) return { changed: false };
+  return withSiteMutation(async () => {
+    const current = readEndpoint();
+    if (current?.api === url) return { changed: false };
 
-  fs.writeFileSync(ENDPOINT_FILE, JSON.stringify({
-    api: url,
-    updated: new Date().toISOString(),
-    note: 'Where the site editor is reachable. Rewritten automatically when the tunnel restarts.',
-  }, null, 2) + '\n');
+    fs.writeFileSync(ENDPOINT_FILE, JSON.stringify({
+      api: url,
+      updated: new Date().toISOString(),
+      note: 'Where the site editor is reachable. Rewritten automatically when the tunnel restarts.',
+    }, null, 2) + '\n');
 
-  try {
-    await git.commitAll('editor endpoint');
-    await git.push();
-    return { changed: true, pushed: true };
-  } catch (err) {
-    console.error('tunnel: could not push the new endpoint:', err.message);
-    return { changed: true, pushed: false };
-  }
+    try {
+      await git.commitPaths('editor endpoint', ['studio-endpoint.json']);
+      await git.push();
+      return { changed: true, pushed: true };
+    } catch (err) {
+      console.error('tunnel: could not push the new endpoint:', err.message);
+      return { changed: true, pushed: false };
+    }
+  });
 }
 
 /**
@@ -78,9 +81,9 @@ export function startTunnel(port, onUrl = () => {}) {
       });
 
       const scan = async (chunk) => {
-        const m = String(chunk).match(URL_RE);
-        if (!m) return;
-        const url = m[0];
+        const urls = String(chunk).match(new RegExp(URL_RE.source, 'gi')) || [];
+        const url = urls.find((value) => new URL(value).hostname !== 'api.trycloudflare.com');
+        if (!url) return;
         console.log(`tunnel up: ${url}`);
         onUrl(url);
         const r = await publishEndpoint(url);

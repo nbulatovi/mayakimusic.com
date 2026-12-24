@@ -58,6 +58,14 @@ function scenario() {
   if (p.includes('fail:ratelimit')) return 'ERR_RATE';
   if (p.includes('fail:loggedout')) return 'ERR_AUTH';
   if (p.includes('fail:broken')) return [addFile(path.join(SITE_ROOT, 'index.html'), 'not html at all')];
+  if (p.includes('fail:partial') || p.includes('slow:edit') || p.includes('edit:second')) {
+    const file = path.join(SITE_ROOT, 'index.html');
+    const html = fs.readFileSync(file, 'utf8').replace(/<p class="tagline">[^<]*<\/p>/,
+      '<p class="tagline">Second safe revision</p>');
+    const changes = [addFile(file, html)];
+    if (p.includes('fail:partial')) changes.push(addFile(path.join(SITE_ROOT, 'partial-created.css'), '.partial { color: red; }'));
+    return changes;
+  }
   if (p.includes('edit:tagline')) {
     const f = path.join(SITE_ROOT, 'index.html');
     const html = fs.readFileSync(f, 'utf8')
@@ -112,6 +120,9 @@ for (const [tool, input] of plan) {
     emit({ type: 'item.completed', item: { id: 'i1', type: 'command_execution', command: input.command, exit_code: 0 } });
   }
 }
+
+if (prompt.includes('fail:partial')) die('ERROR: simulated interruption after writing files');
+if (prompt.includes('slow:edit')) await new Promise((resolve) => setTimeout(resolve, 20000));
 
 emit({
   type: 'turn.completed',

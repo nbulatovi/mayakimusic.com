@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { checkPath, safeFilename, uniqueFilename, SandboxError, SITE_ROOT } from '../studio/sandbox.mjs';
-import { jailArgs, bwrapAvailable, codexPaths, classifyError, CODEX_HOME, ensureDirs } from '../studio/codex-runner.mjs';
+import { jailArgs, bwrapAvailable, codexPaths, classifyError, CODEX_HOME, ensureDirs, sandboxRuntime } from '../studio/codex-runner.mjs';
 import { AdminAuth, configurePin } from '../studio/admin-auth.mjs';
 
 const HOOK = path.join(SITE_ROOT, 'studio', 'hook.mjs');
@@ -54,7 +54,7 @@ const MUST_ALLOW_WRITE = [
   'assets/site.css',
   'assets/js/gallery.js',
   'notes.md',
-  '/home/bg/projects/mayakimusic.com/index.html',
+  path.join(SITE_ROOT, 'index.html'),
 ];
 
 describe('checkPath - writes that must be refused', () => {
@@ -165,6 +165,16 @@ describe('the PreToolUse hook', () => {
     ['find . -exec rm {} ;',                           'find -exec'],
     ['cat /home/bg/projects/trading_bot/secret.js',    'read outside the site'],
     ['cat /etc/passwd',                                'read outside the site'],
+    ['cat "/etc/passwd"',                              'quoted absolute read outside the site'],
+    ["sed -n 'w admin.js' index.html",                  'sed output-file writes'],
+    ["sed -n 'e touch admin.js' index.html",            'sed execution programs'],
+    ['sort --output=admin.js index.html',               'sort output-file writes'],
+    ['uniq index.html admin.js',                        'uniq output-file writes'],
+    ['find . -fprint0 admin.js',                        'find file-output variants'],
+    ['rg --pre=some-program text index.html',           'rg subprocess execution'],
+    ['rg --follow text .',                             'recursive symlink reads'],
+    ['rg -f/etc/passwd index.html',                     'attached outside pattern file'],
+    ['diff --from-file=/etc/passwd index.html',         'outside file in an option'],
   ]) {
     test(`refuses shell: ${why} (${cmd.slice(0, 32)})`, () => {
       assert.equal(sh(cmd).code, 2, `should have been denied: ${cmd}`);
@@ -174,6 +184,23 @@ describe('the PreToolUse hook', () => {
   test('the same narrowing applies to codex\'s other shell tool names', () => {
     assert.equal(sh('rm -rf /', 'shell').code, 2);
     assert.equal(sh('rm -rf /', 'unified_exec').code, 2);
+  });
+
+  test('a read may not change working directory or interpreter', () => {
+    assert.equal(run({ tool_name: 'shell', tool_input: { command: 'cat passwd', workdir: '/etc' } }).code, 2);
+    assert.equal(run({ tool_name: 'shell', tool_input: { command: 'cat index.html', shell: '/site/custom-program' } }).code, 2);
+  });
+
+  test('quoted filenames inside the site remain readable', () => {
+    assert.equal(sh('cat "index.html"').code, 0);
+    assert.equal(sh("sed -n '1,5p' index.html").code, 0);
+  });
+
+  test('all supported patch shapes enforce file boundaries, including ambiguous input', () => {
+    const outside = '*** Begin Patch\n*** Delete File: /etc/passwd\n*** End Patch';
+    assert.equal(run({ tool_name: 'apply_patch', tool_input: { patch: outside } }).code, 2);
+    assert.equal(run({ tool_name: 'apply_patch', tool_input: { command: '', path: 'index.html', patch: outside } }).code, 2);
+    assert.equal(run({ tool_name: 'apply_patch', tool_input: {} }).code, 2);
   });
 
   // codex has no --tools allowlist, so the hook is the ONLY thing gating tools.
@@ -311,6 +338,17 @@ describe('the bubblewrap jail confines codex', () => {
 
   test('the site folder is writable inside the jail', { skip }, () => {
     assert.equal(inJail(['/bin/sh', '-c', `test -w ${SITE_ROOT}`]).code, 0);
+  });
+
+  test('the Linux sandbox helper remains executable and its directory is read-only', { skip }, () => {
+    const runtime = sandboxRuntime();
+    assert.equal(inJail([path.join(runtime, 'codex-linux-sandbox'), '--help']).code, 0);
+    const probe = path.join(runtime, '.readonly-probe');
+    try {
+      const result = inJail([process.execPath, '-e',
+        `try {require('fs').writeFileSync(${JSON.stringify(probe)},'probe');process.exit(2);} catch {process.exit(0);}`]);
+      assert.equal(result.code, 0, 'the trusted helper directory was writable inside the jail');
+    } finally { fs.rmSync(probe, { force: true }); }
   });
 
   test('sibling projects do not exist inside the jail', { skip }, () => {

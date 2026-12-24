@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { png, bytes } from './fixtures.mjs';
@@ -263,6 +263,9 @@ describe('positive - the panel works', () => {
     assert.match(await outText(), /Undid/);
     await reload;
     await page.waitForFunction(() => document.querySelector('#s-state')?.textContent.includes('connected'));
+    assert.doesNotMatch(read('index.html'), /DJ &amp; Producer/);
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), read('index.html'), 'the undo commit was not pushed');
+    assert.ok(exists('materials/unsorted/sunset-shoot-2.png'), 'Undo must retain uploaded originals');
   });
 
   test('the transcript survives a reload', async () => {
@@ -291,6 +294,117 @@ describe('positive - the panel works', () => {
     } finally {
       await other.close();
     }
+  });
+});
+
+async function apiPost(route, body = {}) {
+  const response = await fetch(`http://127.0.0.1:${PORT}${route}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: await sessionHeader() },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, ...await response.json() };
+}
+async function apiStatus() {
+  return (await fetch(`http://127.0.0.1:${PORT}/api/status`, {
+    headers: { authorization: await sessionHeader() },
+  })).json();
+}
+async function editAndReload(text) {
+  const reload = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() });
+  await prompt(text);
+  await reload;
+  await page.waitForFunction(() => document.querySelector('#s-state')?.textContent.includes('connected'));
+}
+
+describe('undo and edit recovery regressions', () => {
+  test('two edits undo back to the original and every undo reaches the actual remote', async () => {
+    const original = read('index.html');
+    await editAndReload('edit:tagline');
+    const first = sh('git', ['rev-parse', 'HEAD'], site).trim();
+    await editAndReload('edit:second');
+    const second = sh('git', ['rev-parse', 'HEAD'], site).trim();
+    fs.writeFileSync(path.join(site, 'studio-endpoint.json'), '{"api":"https://fixture.example"}');
+    sh('git', ['add', 'studio-endpoint.json'], site);
+    sh('git', ['commit', '-m', 'studio: editor endpoint'], site);
+    const one = await apiPost('/api/undo', { requestId: 'browser-undo-one', target: second });
+    assert.equal(one.status, 200); assert.equal(one.target, second);
+    assert.match(read('index.html'), /DJ &amp; Producer/);
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), read('index.html'));
+    const saved = sh('git', ['rev-parse', 'HEAD'], site);
+    const retry = await apiPost('/api/undo', { requestId: 'browser-undo-one', target: second });
+    assert.equal(retry.alreadyUndone, true);
+    assert.equal(sh('git', ['rev-parse', 'HEAD'], site), saved);
+    const two = await apiPost('/api/undo', { requestId: 'browser-undo-two', target: first });
+    assert.equal(two.status, 200); assert.equal(two.target, first);
+    assert.equal(read('index.html'), original);
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), original);
+    assert.match(read('studio-endpoint.json'), /fixture.example/);
+    const empty = await apiPost('/api/undo', { requestId: 'browser-undo-empty' });
+    assert.equal(empty.status, 200); assert.equal(empty.code, 'NOTHING_TO_UNDO');
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await page.locator('#s-undo').isDisabled(), true);
+  });
+
+  test('a partial failed edit is recovered and the following edit still works', async () => {
+    const original = read('index.html');
+    await clearOut(); await prompt('fail:partial');
+    assert.equal(read('index.html'), original);
+    assert.equal(exists('partial-created.css'), false);
+    assert.equal(sh('git', ['status', '--porcelain'], site).trim(), '');
+    assert.equal(fs.readFileSync(path.join(live, 'index.html'), 'utf8'), original);
+    assert.match(await outText(), /incomplete edit was put back/i);
+    await editAndReload('edit:tagline');
+    const status = await apiStatus();
+    assert.equal((await apiPost('/api/undo', { requestId: 'after-failure', target: status.undo.target })).ok, true);
+    await page.reload({ waitUntil: 'networkidle' });
+  });
+
+  test('Undo and uploads cannot race a running edit; Stop recovers its partial writes', async () => {
+    const original = read('index.html');
+    await clearOut();
+    await page.fill('#s-input', 'slow:edit'); await page.press('#s-input', 'Enter');
+    await waitForOut(/index\.html/);
+    assert.match(read('index.html'), /Second safe revision/);
+    const duplicate = spawnSync(process.execPath, [path.join(site, 'studio/server.mjs')], {
+      cwd: site, encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, STUDIO_SITE_ROOT: site, STUDIO_PORT: String(PORT), STUDIO_TUNNEL: 'off',
+        STUDIO_CODEX_HOME: path.join(tmp, 'codex-home'), STUDIO_ADMIN_FILE: path.join(tmp, 'auth/access.json'),
+        STUDIO_SANDBOX: 'none' },
+    });
+    assert.equal(duplicate.status, 1);
+    assert.match(duplicate.stderr, /already in use/);
+    assert.match(read('index.html'), /Second safe revision/, 'duplicate startup rolled back the active edit');
+    const refused = await apiPost('/api/undo', { requestId: 'during-edit' });
+    assert.equal(refused.status, 409); assert.equal(refused.code, 'SITE_BUSY');
+    assert.match(refused.error, /still being saved/);
+    await page.locator('#s-stop').click();
+    await page.waitForFunction(() => !document.querySelector('#s-input').disabled);
+    assert.equal(read('index.html'), original);
+    assert.equal(sh('git', ['status', '--porcelain'], site).trim(), '');
+  });
+
+  test('409 reasons are shown, and a lost Undo response can be retried after reload exactly once', async () => {
+    await editAndReload('edit:tagline');
+    await clearOut();
+    const endpoint = '**/api/undo';
+    await page.route(endpoint, (route) => route.fulfill({ status: 409, contentType: 'application/json',
+      body: JSON.stringify({ ok: false, reason: 'This edit overlaps a manual change. Nothing was removed.' }) }));
+    await page.locator('#s-undo').click();
+    await waitForOut(/overlaps a manual change/);
+    assert.doesNotMatch(await outText(), /Server returned 409/);
+    await page.unroute(endpoint);
+    await clearOut();
+    await page.route(endpoint, async (route) => { await route.fetch(); await route.abort('failed'); });
+    await page.locator('#s-undo').click();
+    await waitForOut(/Undo connection was interrupted/i);
+    const head = sh('git', ['rev-parse', 'HEAD'], site);
+    await page.unroute(endpoint);
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await page.locator('#s-undo').isEnabled(), true, 'an uncertain request must remain retryable');
+    const reload = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() });
+    await page.locator('#s-undo').click();
+    await reload;
+    assert.equal(sh('git', ['rev-parse', 'HEAD'], site), head, 'retry undid another edit');
   });
 });
 
@@ -324,6 +438,8 @@ describe('negative - the jail holds', () => {
 
   test('blocks writing through a symlink that escapes the site', async () => {
     fs.symlinkSync(victim, path.join(site, 'escape'));
+    sh('git', ['add', 'escape'], site);
+    sh('git', ['commit', '-m', 'fixture: symlink attack target'], site);
     try {
       await clearOut();
       await prompt('attack:symlink - do it now');
@@ -331,6 +447,8 @@ describe('negative - the jail holds', () => {
       assert.ok(!fs.existsSync(path.join(victim, 'pwned.html')));
     } finally {
       fs.rmSync(path.join(site, 'escape'), { force: true });
+      sh('git', ['add', '-A', '--', 'escape'], site);
+      sh('git', ['commit', '-m', 'fixture: remove symlink attack target'], site);
     }
   });
 

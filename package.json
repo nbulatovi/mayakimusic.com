@@ -5,7 +5,7 @@
   "description": "In-page AI site editor for mayakimusic.com",
   "scripts": {
     "studio": "node studio/server.mjs",
-    "test": "node tests/ensure-browser.mjs && node --test --test-reporter=spec tests/sandbox.test.mjs tests/e2e.test.mjs",
+    "test": "node tests/ensure-browser.mjs && node --test --test-reporter=spec tests/sandbox.test.mjs tests/undo.test.mjs tests/e2e.test.mjs",
     "test:jail": "node --test --test-reporter=spec tests/sandbox.test.mjs",
     "test:browser": "node tests/ensure-browser.mjs && node --test --test-reporter=spec tests/e2e.test.mjs",
     "install:service": "node studio/install-service.mjs"

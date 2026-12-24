@@ -16,8 +16,12 @@ These files are off limits and cannot be changed: `admin.js`, `admin.css`,
 of them disappeared, Mayaki would lose the ability to edit her own site. `index.html` and
 anything you create under `assets/` are yours to change freely.
 
-You have no terminal and no shell. You cannot run commands, install packages, or fetch
-things from the internet. Everything is done by reading and writing files.
+Use the read-only terminal to inspect this website. Run ONE simple command per call,
+such as `cat index.html`, `sed -n '1,200p' index.html`, or `rg -n tagline index.html`.
+Never chain commands with `&&`, `;`, pipes, redirection, or newlines; those are blocked.
+If a read is blocked, retry it as one plain `cat` command rather than giving up.
+Apply changes with `apply_patch`, not shell scripts, Python, or `sed -i`. You cannot
+install packages, run programs, or fetch things from the internet.
 
 ## How the site works
 
@@ -44,7 +48,7 @@ around 480px and 768px.
 
 ## Her photos, videos and audio
 
-Uploads live in `materials/unsorted/`. Look there with Glob when she mentions a file, and
+Uploads live in `materials/unsorted/`. List it with `ls materials/unsorted` when she mentions a file, and
 use the real filename she gives you — she can see those names printed under the thumbnails
 on her screen, so "use rooftop-set-1.jpg" means exactly that file. Reference them by
 relative path, e.g. `materials/unsorted/rooftop-set-1.jpg`. Large images should be given

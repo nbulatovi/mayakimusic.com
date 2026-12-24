@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { SITE_ROOT } from './sandbox.mjs';
 
 const NODE_BIN = process.execPath;
@@ -135,10 +136,32 @@ export function bwrapAvailable() {
 }
 
 /**
+ * Codex launches its Linux sandbox through an argv[0] alias. Its temporary
+ * alias directory can disappear inside the nested sandbox. Provide a stable,
+ * read-only alias to the exact vetted native binary instead.
+ */
+export function sandboxRuntime({ real } = codexPaths()) {
+  const version = createHash('sha256').update(real).digest('hex').slice(0, 16);
+  const directory = path.join(USER_DIR, '.local', 'state', 'mayaki-studio', 'runtime', version, 'bin');
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const helper = path.join(directory, 'codex-linux-sandbox');
+  try {
+    if (!fs.lstatSync(helper).isSymbolicLink() || fs.realpathSync(helper) !== real) throw new Error('Invalid runtime alias');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw new RunnerError('SANDBOX_UNAVAILABLE', 'The editor runtime needs repair on the PC.');
+    try { fs.symlinkSync(real, helper); }
+    catch (created) { if (created.code !== 'EEXIST' || fs.realpathSync(helper) !== real) throw created; }
+  }
+  return directory;
+}
+
+/**
  * bwrap arguments. Order matters: the tmpfs over $HOME must come before the
  * binds that punch the site and the config dir back through it.
  */
-export function jailArgs({ pkg } = codexPaths(), useLocalLogin = false) {
+export function jailArgs(paths = codexPaths(), useLocalLogin = false) {
+  const { pkg } = paths;
+  const runtime = sandboxRuntime(paths);
   const args = [
     '--unshare-all', '--share-net', '--die-with-parent', '--new-session',
     '--ro-bind', '/usr', '/usr',
@@ -165,12 +188,13 @@ export function jailArgs({ pkg } = codexPaths(), useLocalLogin = false) {
     // session files for `exec resume` to work at all.
     '--bind', CODEX_HOME, CODEX_HOME,
     '--ro-bind', pkg, pkg,
+    '--ro-bind', runtime, runtime,
   );
   if (useLocalLogin) args.push('--ro-bind-data', '3', path.join(CODEX_HOME, 'auth.json'));
   args.push(
     '--setenv', 'HOME', USER_DIR,
     '--setenv', 'CODEX_HOME', CODEX_HOME,
-    '--setenv', 'PATH', `${path.join(NODE_DIR, 'bin')}:/usr/local/bin:/usr/bin:/bin`,
+    '--setenv', 'PATH', `${runtime}:${path.join(NODE_DIR, 'bin')}:/usr/local/bin:/usr/bin:/bin`,
     '--chdir', SITE_ROOT,
   );
   return args;

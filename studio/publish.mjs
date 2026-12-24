@@ -20,7 +20,7 @@ const INDEX = path.join(SITE_ROOT, 'index.html');
 /** One line, so detecting and restoring it is unambiguous. */
 export const EDITOR_MARK = '<!-- mayaki-studio:editor -->';
 export const EDITOR_INCLUDE =
-  `${EDITOR_MARK}<link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script>`;
+  `${EDITOR_MARK}<link rel="stylesheet" href="admin.css"><script src="admin.js?v=20261224-undo" defer></script>`;
 
 export function hashOf(text) {
   return crypto.createHash('md5').update(text).digest('hex');
@@ -117,7 +117,7 @@ export async function watchLive(expectedHash, onProgress, { timeoutMs = 180000 }
  * Full publish. onProgress receives {phase, ...} events all the way through to
  * the page being genuinely live.
  */
-export async function publish(message, onProgress = () => {}) {
+export async function publish(message, onProgress = () => {}, { kind = 'edit', waitForLive = true } = {}) {
   const guard = guardIndex();
   if (!guard.ok) {
     // Refusing to publish protects the live site, but leaving a broken
@@ -142,15 +142,16 @@ export async function publish(message, onProgress = () => {}) {
   }
 
   const changed = await git.changedFiles();
-  if (changed.length === 0) {
-    return { ok: true, code: 'NOTHING_TO_DO', changed: [] };
+  if (changed.length === 0 && await git.unpushedCount() === 0) {
+    const live = waitForLive ? await watchLive(hashOf(fs.readFileSync(INDEX, 'utf8')), onProgress) : null;
+    return { ok: true, code: 'NOTHING_TO_DO', changed: [], live };
   }
 
   onProgress({ phase: 'publishing', percent: 0, changed });
 
   let sha;
   try {
-    sha = await git.commitAll(message);
+    sha = await git.commitAll(message, { kind }) || (await git.headInfo()).sha;
     await git.push();
   } catch (err) {
     return {
@@ -162,7 +163,7 @@ export async function publish(message, onProgress = () => {}) {
   }
 
   const expected = hashOf(fs.readFileSync(INDEX, 'utf8'));
-  const live = await watchLive(expected, onProgress);
+  const live = waitForLive ? await watchLive(expected, onProgress) : { ok: false, pending: true };
 
   return { ok: true, sha, changed, live };
 }
