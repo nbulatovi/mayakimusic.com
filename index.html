@@ -539,6 +539,31 @@
 
         .video-card p { font-size: 0.82rem; color: var(--dim); font-weight: 300; }
 
+        .set-art {
+            position: relative;
+            aspect-ratio: 16 / 9;
+            overflow: hidden;
+            border-radius: 16px;
+            border: 1px solid var(--line);
+            background: #17131a;
+        }
+
+        .set-art::after {
+            content: "DJ SET";
+            position: absolute;
+            inset: auto 1rem 0.9rem auto;
+            padding: 0.38rem 0.65rem;
+            border-radius: 999px;
+            background: rgba(10, 10, 10, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: 600;
+            letter-spacing: 0.18em;
+        }
+
+        .set-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
+
         /* ---------- gallery ---------- */
 
         .gallery {
@@ -723,7 +748,7 @@
                 <ul>
                     <li><a href="#music">Music</a></li>
                     <li><a href="#shows">Shows</a></li>
-                    <li><a href="#sets">Live Sets</a></li>
+                    <li><a href="#sets">DJ Sets</a></li>
                     <li><a href="#gallery">Gallery</a></li>
                     <li><a href="#about">About</a></li>
                     <li><a href="#booking">Bookings</a></li>
@@ -838,29 +863,13 @@
         <section id="sets">
             <div class="wrap">
                 <p class="eyebrow">Watch</p>
-                <h2 class="section-title">Live sets</h2>
+                <h2 class="section-title">DJ Sets</h2>
                 <div class="videos">
-                    <a class="video-card release" href="#sets">
-                        <div class="ph ph-wide art" style="--h: 290" data-label="Video still">
-                            <span class="play"><i></i></span>
-                        </div>
-                        <h3>Rooftop set</h3>
-                        <p>Full set &middot; 58 min</p>
-                    </a>
-                    <a class="video-card release" href="#sets">
-                        <div class="ph ph-wide art" style="--h: 215" data-label="Video still">
-                            <span class="play"><i></i></span>
-                        </div>
-                        <h3>Club night</h3>
-                        <p>Highlights &middot; 12 min</p>
-                    </a>
-                    <a class="video-card release" href="#sets">
-                        <div class="ph ph-wide art" style="--h: 330" data-label="Video still">
-                            <span class="play"><i></i></span>
-                        </div>
-                        <h3>Studio session</h3>
-                        <p>Behind the scenes &middot; 8 min</p>
-                    </a>
+                    <article class="video-card">
+                        <div class="set-art"><img src="materials/unsorted/inbound7692177234428758084.jpg" alt="Mayaki in black stagewear for her DJ set" loading="lazy"></div>
+                        <h3>Mayaki DJ Set</h3>
+                        <p>Live DJ set</p>
+                    </article>
                 </div>
             </div>
         </section>
